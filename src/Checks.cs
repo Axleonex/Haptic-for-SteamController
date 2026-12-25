@@ -1,0 +1,205 @@
+using Microsoft.Win32.SafeHandles;
+using System.Buffers.Binary;
+using System.IO.Pipes;
+
+namespace RiftPulse;
+
+// Test the production background workers and Windows WriteFile without a game,
+// audio playback, a virtual driver, or any output to physical devices.
+static class Checks
+{
+    sealed class Feed : IAudioFeed
+    {
+        public Detector Detector { get; }=new();
+        public volatile bool Stall;
+        readonly short[] window=new short[960];
+        public bool Pump(int profile,float sensitivity)
+        {
+            Thread.Sleep(10);
+            if (Stall) return false;
+            Array.Clear(window);
+            for (int i=0;i<100;i++) window[2*i]=5200;
+            Detector.Feed(window,profile,sensitivity);
+            return true;
+        }
+        public void Dispose() {}
+    }
+    public static void ExerciseEngine(Action<bool,string> check)
+    {
+        ExerciseSelective(check);
+        Endpoint? Match(ushort vendor=0x28de,ushort product=0x1302,ushort page=0xff00,ushort usage=1,ushort size=10)
+            => Controller.Match("offline",vendor,product,page,usage,size);
+        check(Match()?.Label=="USB cable" && Match(product:0x1303)?.Label=="Bluetooth"
+            && Match(product:0x1304)?.Label=="Steam Puck" && Match(product:0x1305)?.Label=="Nereid receiver",
+            "recognized simulated Valve controller descriptors");
+        check(Match(vendor:0x054c)==null && Match(product:0x1102)==null && Match(usage:2)==null
+            && Match(page:1)==null && Match(size:9)==null && Match(size:513)==null,
+            "reject unrelated devices, dock, wrong collection and invalid packet sizes");
+        var endpoint=new Endpoint("offline","USB test",10);
+        using var server=new AnonymousPipeServerStream(PipeDirection.Out);
+        using var reader=new AnonymousPipeClientStream(PipeDirection.In,server.GetClientHandleAsString());
+        var receive=Task.Run(() =>
+        {
+            using var stream=new MemoryStream();
+            reader.CopyTo(stream);
+            return stream.ToArray();
+        });
+        int opens=0, polls=0, pid=0, failOnce=0;
+        Controller Connect(Endpoint target)
+        {
+            if (Interlocked.Exchange(ref failOnce,0)==1) throw new IOException("Forced device busy");
+            Interlocked.Increment(ref opens);
+            return new Controller(target,new SafeFileHandle(server.SafePipeHandle.DangerousGetHandle(),false));
+        }
+        var feed=new Feed();
+        int Find(){ Interlocked.Increment(ref polls); return Volatile.Read(ref pid); }
+        void Expect(Func<bool> condition,string name,int ms=3000) =>
+            check(SpinWait.SpinUntil(condition,ms),name);
+        using (var engine=new Engine(Connect,Find,()=>[endpoint],_=>feed))
+        {
+            engine.Profile=2;
+            Expect(()=>engine.Game=="Waiting for a controller" && polls==0,"idle with no controller skips game polling");
+            engine.Selected=endpoint;
+            Expect(()=>engine.Game=="Waiting for FFXIV to start" && opens>0,"controller ready before game launch");
+            engine.Test();
+            Expect(()=>engine.Output is { Left: >0, Right: 0 },"worker emits left grip test");
+            Expect(()=>engine.Output is { Left: 0, Right: >0 },"worker emits right grip test");
+            Expect(()=>engine.Output==new Signal(),"grip test ends in silence");
+            engine.Preview();
+            Expect(()=>engine.Device.StartsWith("1 / 4"),"four-effect preview starts before game");
+            Expect(()=>engine.Device.StartsWith("2 / 4") && engine.Output.Left>0,"preview reaches the hollow pulse");
+            engine.CancelTest();
+            Expect(()=>engine.Output==new Signal() && !engine.Device.Contains("/ 4"),"preview cancellation stops both grips");
+            Volatile.Write(ref pid,42);
+            Expect(()=>engine.Output is { Left: >.15f, Right: >0 },"game start routes simulated stereo samples through detector to output");
+            feed.Stall=true;
+            Expect(()=>engine.Output==new Signal(),"stalled audio stops vibration",500);
+            feed.Stall=false;
+            Expect(()=>engine.Output.Left>0,"audio recovery resumes vibration");
+            engine.Enabled=false;
+            Expect(()=>engine.Device=="Vibration paused" && engine.Output==new Signal(),"pause stops active output");
+            engine.Enabled=true;
+            Expect(()=>engine.Output.Left>0,"resume restores output");
+            engine.Strength=0;
+            Expect(()=>engine.Output==new Signal(),"zero strength silences live data");
+            engine.Strength=40;
+            Expect(()=>engine.Output.Left>0,"restoring strength restores output");
+            engine.Selected=null;
+            Expect(()=>engine.Output==new Signal() && engine.Input.At==0,"unplug stops feedback and releases capture");
+            Interlocked.Exchange(ref failOnce,1);
+            engine.Selected=endpoint;
+            Expect(()=>engine.Device.StartsWith("Output failed") && engine.Output==new Signal(),"busy output is reported and stays silent");
+            Expect(()=>engine.Output.Left>0,"automatic retry after simulated reconnect",4500);
+            Volatile.Write(ref pid,0);
+            Expect(()=>engine.Game=="Waiting for FFXIV to start" && engine.Output==new Signal(),"game exit stops vibration");
+            Volatile.Write(ref pid,43);
+            Expect(()=>engine.Output.Left>0,"game restart resumes vibration");
+        }
+        server.Dispose();
+        check(receive.Wait(2500),"background worker stops and pipe drains");
+        byte[] bytes=receive.Result;
+        check(bytes.Length>=50 && bytes.Length%10==0,"complete 10-byte HID packets on Windows");
+        bool left=false,right=false,gap=false,stereo=false,stopped=false;
+        for (int i=0;i<bytes.Length;i+=10)
+        {
+            var packet=bytes.AsSpan(i,10);
+            if (packet[0]!=128 || (packet[1]|packet[2]|packet[3]|packet[6]|packet[9])!=0)
+                throw new IOException("Unexpected HID report or gain");
+            int l=BinaryPrimitives.ReadUInt16LittleEndian(packet[4..]);
+            int r=BinaryPrimitives.ReadUInt16LittleEndian(packet[7..]);
+            if (l>26214 || r>26214) throw new IOException("Exceeded configured 40% limit");
+            stopped=l==0 && r==0;
+            if (l>0 && r==0) left=true;
+            if (left && stopped) gap=true;
+            if (gap && r>0 && l==0) right=true;
+            if (right && l>r && r>0) stereo=true;
+        }
+        check(stereo,"serialized left, stop, right and stereo sequence within strength limit");
+        check(stopped,"closing during active feedback writes final stop");
+    }
+    static void ExerciseSelective(Action<bool,string> check)
+    {
+        static float Tap(float b,float m,float h,Motion state,bool flight=false) =>
+            new Selective().Step(b,m,h,1,state,flight);
+        var d=new Selective();
+        var soft=d.Step(.001f,.003f,.007f,1,Motion.Moving,false);
+        check(soft>0 && d.Kind==Texture.Soft,"light high-frequency burst gives soft texture");
+        d=new();
+        float hollow=d.Step(.005f,.006f,.001f,1,Motion.Moving,false);
+        check(hollow>soft && d.Kind==Texture.Hollow && Feel.Sample(d.Kind,5)>Feel.Sample(d.Kind,4),
+            "midrange attack has distinct hollow rebound");
+        d=new();
+        float sharp=d.Step(.004f,.006f,.005f,1,Motion.Moving,false);
+        check(sharp>hollow && d.Kind==Texture.Sharp && Feel.Sample(d.Kind,4)==0,"sharp attack ends in 40 ms");
+        d=new();
+        float heavy=d.Step(.03f,.008f,.005f,1,Motion.Still,true);
+        check(heavy>sharp && d.Kind==Texture.Heavy,"strong landing-like onset passes Flight filter");
+        check(Tap(.005f,.006f,.001f,Motion.Moving,true)==0,"Flight rejects normal step");
+        check(Tap(.001f,.001f,.001f,Motion.Moving)>0 && Tap(.001f,.001f,.001f,Motion.Still)==0,
+            "stick motion lowers quiet step threshold");
+        check(Tap(.005f,.006f,.001f,Motion.Unknown)>0,"audio-only fallback detects impact");
+        check(Tap(0,0,.08f,Motion.Moving)==0 && Tap(.08f,0,0,Motion.Moving)==0,
+            "isolated hiss and low rumble are rejected");
+        for (int i=0;i<25;i++) d.Step(0,0,0,1,Motion.Unknown,true);
+        bool quiet=true;
+        for(int i=0;i<500;i++)
+        {
+            float a=.0001f*Math.Min(i,200);
+            quiet &= d.Step(a*.6f,a,a*.35f,1,Motion.Moving,true)==0;
+        }
+        check(quiet,"five seconds of rising and sustained broadband ambience stay quiet in Flight");
+        foreach(int mode in new[]{3,4})
+        {
+            short[] block=new short[960], silence=new short[960];
+            for (int k=0;k<100;k++) block[2*k]=4500;
+            var detector=new Detector();
+            detector.Feed(block.AsSpan(0,140),mode,1);
+            detector.Feed(block.AsSpan(140),mode,1);
+            check(detector.Left>detector.Right*3 && detector.Left>0,$"profile {mode} split stereo onset");
+            bool silent=true;
+            for (int k=0;k<100;k++)
+            {
+                detector.Feed(block,mode,1);
+                if(k>14 && detector.Left>0) silent=false;
+            }
+            check(silent,$"profile {mode} sustained samples produce no ongoing vibration");
+            for (int k=0;k<35;k++) detector.Feed(silence,mode,1);
+            Array.Reverse(block);
+            detector.Feed(block,mode,1);
+            check(detector.Right>detector.Left*3 && detector.Right>0,$"profile {mode} right side re-arms after silence");
+        }
+        var hints=new ControlHints();
+        byte[] data=new byte[64];
+        data[0]=0x43;
+        hints.Read(data,1000);
+        hints.Read(data.AsSpan(0,5),1000);
+        check(!hints.Recent(1000),"ignore non-state and short controller packets");
+        foreach(byte report in new byte[]{0x42,0x45,0x47})
+        {
+            hints.Clear();
+            Array.Clear(data);
+            data[0]=report;
+            hints.Read(data,1000);
+            bool still=hints.State(1000)==Motion.Still;
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(10),-21000);
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(6),19500);
+            hints.Read(data,1010);
+            check(still && hints.State(1010)==Motion.Moving &&
+                hints.AddClick(new(),1015,.4f) is { Left: >0 and <=.4f, Right: 0 },
+                $"report {report:X2} maps movement and left trigger to left grip");
+            hints.Read(data,1080);
+            check(hints.AddClick(new(),1080,1)==new Signal(),$"report {report:X2} holding a trigger stays quiet");
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(6),0);
+            BinaryPrimitives.WriteInt16LittleEndian(data.AsSpan(8),22000);
+            hints.Read(data,1110);
+            check(hints.AddClick(new(),1110,1) is {Left:0,Right:>0} && hints.State(1510)==Motion.Unknown,
+                $"report {report:X2} right trigger and stale fallback");
+            hints.Clear();
+            hints.Read(data,1600);
+            check(hints.AddClick(new(),1600,1)==new Signal(),$"report {report:X2} no false click on connection");
+        }
+        check(Enumerable.Range(0,4).All(i=>Feel.Preview(i*800,.4f).Left is >0 and <=.4f &&
+            Feel.Preview(i*800+190,.4f)==new Signal()) && Feel.Preview(3200,.4f)==new Signal(),
+            "effect preview respects strength and leaves quiet gaps");
+    }
+}
