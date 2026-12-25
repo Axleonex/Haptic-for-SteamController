@@ -1,10 +1,20 @@
 # Haptic for SteamController
 
-Turn PC game audio into PlayStation-style haptic feedback in the grips of the two-stick Valve Steam Controller. Steam Input still handles your controls. Formerly **RiftPulse**, this unofficial Windows 11 x64 companion now supports multiple games.
+Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-**[Windows x64 downloads](https://github.com/Axleonex/Haptic-for-SteamController/releases)** · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues) · [Build from source](#rebuild-and-check)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-Setup-x64.exe)
 
-This branch contains **v1.5.0** with **Guided setup**. For the portable test build, extract **Haptic-for-SteamController-1.5.0-win-x64.zip**, close any previous version, then run **Haptic for SteamController.exe**. The unsigned Windows x64 build includes the .NET runtime. Older downloads, including v1.4.0, use the previous setup guide. The GitHub source archives contain code only.
+**Windows 11 x64 · v1.5.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+
+## Install and play
+
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.5.0-Setup-x64.exe** from Downloads.
+2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
+3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
+
+Both downloads are unsigned test builds and include the .NET runtime. If Windows blocks the download or launch, leave security protections on and report the warning. For portable use, extract the ZIP and run **Haptic for SteamController.exe** directly.
+
+To uninstall, open **Windows Settings → Apps → Installed apps** and search for **Haptic for SteamController**. Your preferences stay on this PC.
 
 Regular audio mode works without extra drivers. The optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) requires a separate VIIPER server and Windows USB/IP driver. Use **Check audio** to inspect the controller’s playback settings and haptic signals.
 
@@ -100,6 +110,10 @@ While the game has focus and Windows supplies the selected controller's reports,
 The app uses [Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for the selected game process and its children. It processes 10 ms windows in memory and writes [Triton rumble reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c) through a shared HID handle. A shared Raw Input subscription uses [Steam Controller axes](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/steam/controller_structs.h) only when needed. It never opens a microphone, saves audio or controller reports, or falls back to desktop-wide capture. The selected mode and manual executable paths are saved locally in %LOCALAPPDATA%\Haptic for SteamController\preferences.txt. Earlier RiftPulse tuning settings are imported on first launch.
 
 ## Rebuild and check
+
+To rebuild the installer, save the original v1.5.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+
+[PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 
 [PowerShell] From the project folder with the .NET 9 SDK, close the app and run
 
