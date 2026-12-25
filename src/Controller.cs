@@ -40,6 +40,7 @@ sealed class Controller : IDisposable
         }
     }
 
+    public static volatile bool SonyHid;
     public static List<Endpoint> Scan()
     {
         HidD_GetHidGuid(out var guid);
@@ -49,15 +50,18 @@ sealed class Controller : IDisposable
         if (CM_Get_Device_Interface_ListW(ref guid, 0, list, length, 0) != 0)
             throw new IOException("Device list changed");
         var result = new List<Endpoint>();
+        bool sony=false;
         foreach (string path in new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries)
                      .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
+            if (path.Contains("vid_054c&pid_0ce6",StringComparison.OrdinalIgnoreCase)) sony=true;
             if (!path.Contains("28de", StringComparison.OrdinalIgnoreCase)) continue;
             using var h = Open(path, 0, 3, 0, 3, 0, 0);
             if (h.IsInvalid || Inspect(h, path) is not { } ep) continue;
             int slot = result.Count(x => x.Label.StartsWith(ep.Label, StringComparison.Ordinal)) + 1;
             result.Add(ep with { Label = $"{ep.Label}   /   {slot}" });
         }
+        SonyHid=sony;
         return result.OrderBy(x => x.Label.StartsWith("USB") ? 0 : 1).ToList();
     }
 

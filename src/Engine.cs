@@ -89,6 +89,8 @@ sealed class Engine : IDisposable
     readonly Func<int,bool> inFocus;
     readonly GameSelection games=new();
     public volatile GameRules Rules=GameRules.Default;
+    public volatile DualSenseBridge? Bridge;
+    volatile int bridgePid;
     public volatile string LastGame="";
     readonly Func<List<Endpoint>> discover;
     readonly Func<int,IAudioFeed> listen;
@@ -108,6 +110,20 @@ sealed class Engine : IDisposable
     }
     public void Test() { CancelTest(); Interlocked.Exchange(ref testUntil, Environment.TickCount64 + 850); }
     public void Preview() { CancelTest(); Interlocked.Exchange(ref previewUntil,Environment.TickCount64+3200); }
+    public void ToggleBridge(int port=43242)
+    {
+        CancelTest();
+        Hints.Clear();
+        Input=new();
+        if (Bridge is {} active)
+        {
+            active.Dispose();
+            Bridge=null;
+        }
+        else if (Rules.Scope==GameScope.Ffxiv)
+            Bridge=new DualSenseBridge(()=>Selected!=null && Rules.Scope==GameScope.Ffxiv &&
+                bridgePid>0 && inFocus(bridgePid),port);
+    }
     public void CancelTest()
     {
         Interlocked.Exchange(ref testUntil, 0);
@@ -142,6 +158,24 @@ sealed class Engine : IDisposable
             try
             {
                 var rules=Rules;
+                if (Bridge is {} bridge)
+                {
+                    // Keep buttons working during Pause feedback. Never mix speaker
+                    // audio, trigger previews or synthesized impacts into this stream.
+                    long next=0;
+                    while (Bridge==bridge && !quit.WaitOne(0))
+                    {
+                        long now=Environment.TickCount64;
+                        if (now>=next)
+                        {
+                            GamePid=bridgePid=findGame?.Invoke() ?? GameId();
+                            next=now+750;
+                        }
+                        Input=Enabled ? bridge.Feedback(now) : new();
+                        quit.WaitOne(bridgePid>0 && bridge.Connected ? 10 : 100);
+                    }
+                    continue;
+                }
                 bool focused=rules.Scope!=GameScope.Ffxiv;
                 (int pid,string name)=Enabled && Selected!=null
                     ? findGame!=null ? (findGame(),"FFXIV") : games.Find(rules)
@@ -153,7 +187,7 @@ sealed class Engine : IDisposable
                     quit.WaitOne(focused && Enabled && Selected!=null ? 400 : 800);
                     continue;
                 }
-                if (!ReferenceEquals(rules,Rules) || !Enabled || Selected==null) continue;
+                if (Bridge!=null || !ReferenceEquals(rules,Rules) || !Enabled || Selected==null) continue;
                 if (focused && !inFocus(pid)) { quit.WaitOne(100); continue; }
                 Game = "Connecting to "+name;
                 using var capture = listen(pid);
@@ -161,7 +195,7 @@ sealed class Engine : IDisposable
                 LastGame=name;
                 GamePid=pid;
                 long check = 0, nextDisplay=0;
-                while (Enabled && Selected!=null && ReferenceEquals(rules,Rules) && !quit.WaitOne(0))
+                while (Bridge==null && Enabled && Selected!=null && ReferenceEquals(rules,Rules) && !quit.WaitOne(0))
                 {
                     long now = Environment.TickCount64;
                     if (focused)
@@ -176,7 +210,7 @@ sealed class Engine : IDisposable
                     capture.Detector.Movement=Hints.State(now);
                     if (capture.Pump(Profile, Sensitivity / 100f))
                     {
-                        if (!ReferenceEquals(rules,Rules) || !Enabled || Selected==null ||
+                        if (Bridge!=null || !ReferenceEquals(rules,Rules) || !Enabled || Selected==null ||
                             (focused && !inFocus(pid))) break;
                         var d = capture.Detector;
                         Input = new(d.Left, d.Right, d.Level, Environment.TickCount64);
@@ -196,7 +230,7 @@ sealed class Engine : IDisposable
                 Game = $"Audio error 0x{ex.HResult:X8} • retrying";
                 quit.WaitOne(2200);
             }
-            finally { GamePid=0; Input = new(); }
+            finally { GamePid=bridgePid=0; Input = new(); }
         }
     }
     void Discover()
@@ -237,7 +271,7 @@ sealed class Engine : IDisposable
                     var output=Mix(Input,now,remaining,Enabled,Strength);
                     int elapsed=(int)Math.Clamp(3200-preview,0,3199);
                     if (preview>0) output=Feel.Preview(elapsed,Strength/100f);
-                    else if (!testing && Enabled && TriggerClicks && GamePid>0 && now-Input.At<85)
+                    else if (Bridge==null && !testing && Enabled && TriggerClicks && GamePid>0 && now-Input.At<85)
                         output=Hints.AddClick(output,now,Strength/100f);
                     controller.Set((ushort)(output.Left*65535), (ushort)(output.Right*65535));
                     Output = output;
@@ -246,7 +280,7 @@ sealed class Engine : IDisposable
                         2=>"3 / 4   Sharp tap",_=>"4 / 4   Heavy impact"
                     } : testing ? "Testing • left grip, then right grip" :
                         endpoint.Label.StartsWith("USB") ? "USB output open • test both grips" : "Wireless output open • test this slot";
-                    quit.WaitOne(!testing && Input.At==0 ? 50 : 12);
+                    quit.WaitOne(!testing && Input.At==0 && Bridge==null ? 50 : 12);
                 }
                 catch (Exception ex)
                 {
@@ -264,6 +298,7 @@ sealed class Engine : IDisposable
     public void Dispose()
     {
         quit.Set();
+        Bridge?.Dispose();
         if (motors.Join(450) && audio.Join(350) && scan.Join(250)) quit.Dispose();
     }
 }

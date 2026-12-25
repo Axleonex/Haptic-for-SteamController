@@ -9,9 +9,12 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <DebugType>embedded</DebugType>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <AssemblyName>Haptic for SteamController</AssemblyName>
     <RootNamespace>HapticForSteamController</RootNamespace>
     <Description>Game audio to grip feedback for the two-stick Steam Controller</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../docs/DualSense setup.txt" LogicalName="DualSenseGuide" />
+  </ItemGroup>
 </Project>

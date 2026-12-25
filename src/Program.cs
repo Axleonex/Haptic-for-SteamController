@@ -94,7 +94,8 @@ sealed class Dashboard : Form
     readonly Engine engine;
     readonly System.Windows.Forms.Timer tick = new() { Interval=55 };
     readonly ComboBox devices, mode, scope;
-    readonly Button gameButton;
+    readonly Button gameButton, bridgeButton;
+    string audioTip="";
     readonly Label source, status, info, strengthValue, sensitivityValue;
     readonly Button test, pause, sample;
     readonly CheckBox clicks;
@@ -114,7 +115,7 @@ sealed class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.2";
+        Text="Haptic for SteamController 1.3";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -125,14 +126,14 @@ sealed class Dashboard : Form
         StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10f);
         LabelAt(this,"Haptic for SteamController",21,11,366,42,18,Ink,true);
-        LabelAt(this,"GAME AUDIO    /    GRIP FEEDBACK",26,52,360,21,9,Mint,true);
+        LabelAt(this,"STEAM CONTROLLER    /    GRIP FEEDBACK",26,52,360,21,9,Mint,true);
         var setup=ActionAt(this,"Setup guide",390,25,130,38,false);
         setup.Click+=(_,_)=>MessageBox.Show(this,
             "1. Connect your Steam Controller by USB first. Keep Steam open with Steam Input enabled and a Gamepad layout. For a Puck, try each slot until you feel left then right.\n\n" +
             "2. Choose Final Fantasy XIV only for the original behavior. Any game and PlayStation PC only follow the game in focus. Switch back to the game after using this window.\n\n" +
             "3. Steam and Epic installs are detected from local manifests. For another store or a missed game, use Game list to add the actual game EXE. Check a game to include it in PlayStation PC only.\n\n" +
             "4. Start with Selective. Flight filters out lighter sounds. Optional trigger clicks pulse the matching grip. Only games that play local audio can drive these effects.\n\n" +
-            "This app estimates feedback from sound. It cannot read terrain, reproduce the dedicated DualSense track or change trigger resistance.",
+            "DualSense beta is optional for FFXIV. Read DualSense setup.txt first. Minimize to keep playing. Close the app to stop.",
             "Haptic for SteamController",MessageBoxButtons.OK,MessageBoxIcon.Information);
         var connection=Card(86,212);
         LabelAt(connection,"01   /   ACTIVE FOR",18,6,290,21,9,Blue,true);
@@ -182,7 +183,7 @@ sealed class Dashboard : Form
         mode.SelectedIndexChanged+=(_,_)=>{
             if (mode.SelectedIndex<0) return;
             engine.Profile=modes[mode.SelectedIndex];
-            info.Text=engine.Profile switch {
+            audioTip=info.Text=engine.Profile switch {
                 3=>"Short pulses for steps and impacts. Steady sounds fade out.",
                 4=>"Only strong bursts. Switch back to Selective after landing.",
                 0=>"Favors sudden hits and reduces continuous vibration.",
@@ -219,12 +220,60 @@ sealed class Dashboard : Form
             engine.Enabled=!engine.Enabled;
             pause.Text=engine.Enabled ? "Pause feedback" : "Resume feedback";
         };
-        LabelAt(this,"Minimize to keep playing. Close to stop.",206,611,317,33,9.5f,Muted);
-        LabelAt(this,"Game audio only    •    No microphone    •    No recording",24,658,496,23,9,Muted);
+        bridgeButton=ActionAt(this,"DualSense beta…",334,606,186,43,false);
+        bridgeButton.Click+=(_,_)=>ToggleBridge();
+        LabelAt(this,"Minimize to keep playing. Close to stop.    •    No recording",24,658,496,23,9,Muted);
         RestoreSettings();
         tick.Tick+=(_,_)=>UpdateState();
         if (!preview || offline!=null) tick.Start();
         ResumeLayout();
+    }
+    void ToggleBridge()
+    {
+        if (engine.Bridge==null)
+        {
+            if (engine.Rules.Scope!=GameScope.Ffxiv)
+            {
+                MessageBox.Show(this,"Choose Final Fantasy XIV only to try the DualSense beta.",Text);
+                return;
+            }
+            using var dialog=new Form { Text="DualSense beta", BackColor=Bg, ForeColor=Ink, Font=Font,
+                ClientSize=new(542,365), StartPosition=FormStartPosition.CenterParent,
+                FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false };
+            LabelAt(dialog,"Try FFXIV’s own feedback",20,12,500,39,16,Ink,true);
+            LabelAt(dialog,"This experiment needs VIIPER 0.10.1 and a Windows USB/IP driver. Read the setup steps first. This app installs neither.",22,52,495,62,10,Mint);
+            LabelAt(dialog,"Connecting adds a system-wide virtual controller and audio device for this session. Steam keeps both trackpads. The virtual pad copies the physical sticks, triggers and standard buttons.",22,118,495,78,10,Ink);
+            LabelAt(dialog,"Select the new device in FFXIV and enable DualSense functionality. If controls double up, choose Return to audio.",22,199,495,60,10,Ink);
+            var hint=LabelAt(dialog,"",22,257,497,32,9.5f,Muted);
+            var guideButton=ActionAt(dialog,"Setup steps",22,304,148,40,false);
+            var cancel=ActionAt(dialog,"Cancel",252,304,112,40,false);
+            var connect=ActionAt(dialog,"Connect",374,304,145,40,true);
+            cancel.DialogResult=DialogResult.Cancel;
+            dialog.CancelButton=cancel;
+            guideButton.Click+=(_,_)=>{
+                using var help=new Form { Text="DualSense setup", BackColor=Bg, Font=Font,
+                    ClientSize=new(710,550),StartPosition=FormStartPosition.CenterParent, MinimizeBox=false };
+                using var reader=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
+                var text=new TextBox { Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
+                    Dock=DockStyle.Fill,BackColor=PanelColor,ForeColor=Ink,Text=reader.ReadToEnd().ReplaceLineEndings() };
+                text.Select(0,0);
+                help.Controls.Add(text);
+                help.ShowDialog(dialog);
+            };
+            connect.Click+=(_,_)=>{
+                if (Controller.SonyHid) hint.Text="Disconnect the existing DualSense before testing.";
+                else if (engine.Selected==null) hint.Text="Connect your Steam Controller and test both grips first.";
+                else dialog.DialogResult=DialogResult.OK;
+            };
+            if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+            if (engine.Selected==null || Controller.SonyHid)
+            {
+                MessageBox.Show(this,"The connected controllers changed. Check the selected device and try again.",Text);
+                return;
+            }
+        }
+        engine.ToggleBridge();
+        UpdateState();
     }
     internal static void CheckBackground(List<string> log)
     {
@@ -245,6 +294,14 @@ sealed class Dashboard : Form
         if (form.WindowState!=FormWindowState.Minimized || form.engine.Selected!=endpoint)
             throw new Exception("Minimized device detection failed");
         log.Add("PASS  minimized dashboard still processes simulated controller discovery");
+        if (form.engine.Bridge!=null || !form.scope.Enabled || !form.mode.Enabled)
+            throw new Exception("Bridge must start disabled");
+        log.Add("PASS  bridge is opt-in even with stored preferences");
+        using var guide=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
+        string steps=guide.ReadToEnd();
+        if (!steps.Contains("127.0.0.1:43242") || !steps.Contains("Return to audio"))
+            throw new Exception("Embedded setup guide missing");
+        log.Add("PASS  embedded guide includes local connection and rollback instructions");
         form.scope.SelectedIndex=1;
         if (form.engine.Rules.Scope!=GameScope.Any || !form.gameButton.Text.StartsWith("Game list"))
             throw new Exception("Any game selection not applied");
@@ -374,22 +431,43 @@ sealed class Dashboard : Form
                 if (found.Count==0) devices.Items.Add("No controller detected");
                 devices.Enabled=found.Count>0;
                 devices.SelectedIndex=Math.Max(0,found.FindIndex(x=>x.Label==preferred));
-                engine.Selected=devices.SelectedItem as Endpoint;
+                var selected=devices.SelectedItem as Endpoint;
+                if (engine.Bridge!=null && engine.Selected!=null && engine.Selected!=selected)
+                    engine.ToggleBridge();
+                engine.Selected=selected;
                 test.Enabled=sample.Enabled=engine.Selected!=null && engine.Strength>0;
                 busy=false;
             }
             known=found;
         }
-        bool wantInput=engine.Enabled && engine.Selected!=null && (engine.Profile==3 || clicks.Checked);
+        var bridge=engine.Bridge;
+        bool normal=bridge==null;
+        scope.Enabled=mode.Enabled=clicks.Enabled=sensitivity.Enabled=normal;
+        devices.Enabled=normal && found.Count>0;
+        bridgeButton.Text=normal ? "DualSense beta…" : "Return to audio";
+        bool wantInput=engine.Selected!=null && (!normal || engine.Enabled && (engine.Profile==3 || clicks.Checked));
         bool inGame=wantInput && InputMonitor.Foreground(engine.GamePid);
         monitor.Watch(Handle,inGame?engine.Selected?.Path:null,engine.Hints);
-        linked.Text=!engine.Enabled ? "Paused" : !wantInput && engine.Selected!=null ? "Audio only" :
-            engine.GamePid==0 ? "Waiting for game input" :
-            !inGame ? "Focus the game for controller input" :
-            engine.Hints.Recent(Environment.TickCount64) ? "Controller input linked" : "Audio only • waiting for input";
         status.Text=engine.Strength==0 ? "Raise grip strength to feel vibration" : engine.Device;
-        source.Text=engine.Game==engine.Rules.Waiting && engine.LastGame.Length>0 && engine.Rules.Scope!=GameScope.Ffxiv ?
-            "Waiting for game focus • Last: "+engine.LastGame : engine.Game;
+        if (bridge!=null)
+        {
+            source.Text=!bridge.Connected ? bridge.Status : Controller.SonyHid ?
+                "DualSense detected  •  Select it in FFXIV" : "VIIPER linked  •  Waiting for Windows USB/IP";
+            info.Text="This session    •    Haptic audio "+(bridge.SawHaptics?"received":"—")+
+                "    /    Rumble "+(bridge.SawRumble?"received":"—");
+            linked.Text=bridge.SawInput ? "Steam Controller input received" :
+                engine.GamePid==0 ? "Waiting for FFXIV" : !inGame ? "Focus FFXIV for controller input" : "Waiting for controller input";
+        }
+        else
+        {
+            info.Text=audioTip;
+            source.Text=engine.Game==engine.Rules.Waiting && engine.LastGame.Length>0 && engine.Rules.Scope!=GameScope.Ffxiv ?
+                "Waiting for game focus • Last: "+engine.LastGame : engine.Game;
+            linked.Text=!engine.Enabled ? "Paused" : !wantInput && engine.Selected!=null ? "Audio only" :
+                engine.GamePid==0 ? "Waiting for game input" :
+                !inGame ? "Focus the game for controller input" :
+                engine.Hints.Recent(Environment.TickCount64) ? "Controller input linked" : "Audio only • waiting for input";
+        }
         Signal input=engine.Input, output=engine.Output;
         level.Set(Environment.TickCount64-input.At < 120 && input.Level>.0001f ?
             (int)Math.Clamp(100+25*Math.Log10(input.Level),0,100) : 0);
@@ -398,7 +476,7 @@ sealed class Dashboard : Form
     }
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg==0x00ff && monitor?.Active==true) monitor.Read(m.LParam,engine.Hints);
+        if (m.Msg==0x00ff && monitor?.Active==true) monitor.Read(m.LParam,engine.Hints,engine.Bridge);
         base.WndProc(ref m);
     }
     Panel Card(int y,int height)

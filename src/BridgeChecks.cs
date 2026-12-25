@@ -1,0 +1,170 @@
+using System.Buffers.Binary;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
+
+namespace HapticForSteamController;
+
+static class BridgeChecks
+{
+    public static void Run(Engine engine,Action<bool> focus,Action<bool,string> check)
+    {
+        byte[] raw=new byte[64],state=new byte[33];
+        raw[0]=0x42;
+        BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),0x82905); // A, X, up-right, L1 and rear R5
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(6),32767);
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(10),short.MinValue);
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(12),short.MaxValue);
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(14),short.MaxValue);
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(16),short.MinValue);
+        check(DualSenseBridge.Encode(raw,state) && Convert.ToHexString(state,0,11)=="80807F7F3005000009FF00",
+            "virtual pad axes, diagonal, cross, square, shoulder and analog trigger");
+        check(state[11..31].All(x=>x==0) && state[32]==0xe0,"no virtual touchpad or gyro input");
+        raw[0]=0x43;
+        check(!DualSenseBridge.Encode(raw,state),"ignore battery reports");
+        raw[0]=0x47;
+        check(!DualSenseBridge.Encode(raw.AsSpan(0,15),state),"reject truncated controller input");
+        BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),0xC66A);
+        BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(8),16384);
+        check(DualSenseBridge.Encode(raw,state) && Convert.ToHexString(state,4,7)=="C0FE000002FF80",
+            "circle, triangle, R1, sticks, create, options and both triggers");
+        byte[] pcm=new byte[480*8];
+        for (int i=0;i<pcm.Length;i+=8)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i),32767);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+2),-32768);
+        }
+        check(DualSenseBridge.Haptics(pcm,30)==new Signal(At:30),"speaker channels alone stay silent");
+        for (int i=0;i<pcm.Length;i+=8)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+4),-8192);
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+6),-32768);
+        }
+        check(DualSenseBridge.Haptics(pcm,40)==new Signal(.5f,1,1,40),"left/right PCM energy and clipping");
+        check(DualSenseBridge.Rumble([12,4,0,255,255],41)==null,"ignore trigger and LED commands");
+        check(DualSenseBridge.Rumble([0,0,4,255,0],42)==new Signal(0,1,1,42),"improved rumble uses small motor on right");
+        Exercise(engine,focus,raw,state,pcm,check).GetAwaiter().GetResult();
+    }
+
+    // Only an ephemeral loopback simulator. Never connects to the real API or a USB driver.
+    static async Task Exercise(Engine engine,Action<bool> focus,byte[] raw,byte[] state,byte[] pcm,Action<bool,string> check)
+    {
+        using var timeout=new CancellationTokenSource(8000);
+        var token=timeout.Token;
+        using var server=new TcpListener(IPAddress.Loopback,0);
+        server.Start();
+        int port=((IPEndPoint)server.LocalEndpoint).Port;
+        async Task<string> Command(NetworkStream stream)
+        {
+            var bytes=new byte[512];
+            for (int i=0;i<bytes.Length;i++)
+            {
+                await stream.ReadExactlyAsync(bytes.AsMemory(i,1),token);
+                if (bytes[i]==0) return Encoding.UTF8.GetString(bytes,0,i);
+            }
+            throw new IOException("Missing command terminator");
+        }
+        async Task<string> Reply(string response,Action<string>? before=null)
+        {
+            using var client=await server.AcceptTcpClientAsync(token);
+            var stream=client.GetStream();
+            var command=await Command(stream);
+            before?.Invoke(command);
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(response+"\n"),token);
+            return command;
+        }
+        void Expect(Func<bool> condition,string name,int ms=1600) =>
+            check(SpinWait.SpinUntil(condition,ms),name);
+        engine.ToggleBridge(port);
+        check(engine.Bridge==null,"virtual pad restricted to FFXIV scope");
+        engine.Rules=GameRules.Default;
+        engine.ToggleBridge(port);
+        var bridge=engine.Bridge!;
+        const string identity="{\"server\":\"VIIPER\",\"version\":\"v0.10.1\"}";
+        check(await Reply(identity)=="ping","identify simulator before creating devices");
+        check(await Reply("{\"busId\":7}")=="bus/create","request an independent bus");
+        TcpListener? audioServer=null;
+        await Reply("{\"busId\":7,\"devId\":\"5\",\"type\":\"dualsense_full\"}",command=>{
+            const string prefix="bus/7/add ";
+            var body=JsonSerializer.Deserialize<JsonElement>(command[prefix.Length..]);
+            check(command.StartsWith(prefix) && body.GetProperty("type").GetString()=="dualsense_full",
+                "request full DualSense with audio endpoint");
+            int audioPort=body.GetProperty("deviceSpecific").GetProperty("audio_port").GetInt32();
+            audioServer=new TcpListener(IPAddress.Loopback,audioPort);
+            audioServer.Start();
+        });
+        using var listener=audioServer!;
+        using var pad=await server.AcceptTcpClientAsync(token);
+        var control=pad.GetStream();
+        check(await Command(control)=="bus/7/5","connect only to allocated device");
+        using var speakers=await listener.AcceptTcpClientAsync(token);
+        Expect(()=>bridge.Connected && engine.GamePid==43 && engine.Output==new Signal(),"bridge replaces game mix");
+        byte[] frame=new byte[33];
+        async Task Until(bool neutral)
+        {
+            do { await control.ReadExactlyAsync(frame,token); }
+            while (neutral ? frame[4]!=0 : frame[4]==0);
+        }
+        await Until(true);
+        check(frame.Take(31).All(b=>b==0),"virtual controller starts neutral");
+        bridge.Submit(raw,Environment.TickCount64);
+        await Until(false);
+        check(frame.SequenceEqual(state),"selected physical input reaches virtual stream");
+        await Until(true);
+        check(frame.Take(31).All(b=>b==0),"stalled controller releases virtual buttons");
+        byte[] rumble=new byte[37];
+        rumble[0]=1;
+        rumble[4]=255;
+        await control.WriteAsync(rumble.AsMemory(0,8),token);
+        await Task.Delay(30,token);
+        check(!bridge.SawRumble,"partial feedback packet held until complete");
+        await control.WriteAsync(rumble.AsMemory(8),token);
+        Expect(()=>bridge.SawRumble && engine.Output is { Left:.4f,Right:0 },"rumble reaches the grip through strength control");
+        Expect(()=>engine.Output==new Signal(),"rumble watchdog stops stale output");
+        var audio=speakers.GetStream();
+        await audio.WriteAsync(pcm.AsMemory(0,5),token);
+        for (int i=0;i<10;i++)
+        {
+            await audio.WriteAsync(pcm.AsMemory(i==0?5:0),token);
+            await Task.Delay(10,token);
+            if (engine.Output.Right>0) break;
+        }
+        Expect(()=>bridge.SawHaptics && engine.Output is { Left:.2f,Right:.4f },"fragmented PCM reaches independent grips");
+        Expect(()=>engine.Output==new Signal(),"expired haptic audio stops both grips");
+        await control.WriteAsync(rumble,token);
+        Expect(()=>engine.Output.Left>0,"resume with a new motor command");
+        focus(false);
+        await control.WriteAsync(rumble,token);
+        Expect(()=>engine.Output==new Signal(),"loss of game focus silences bridge");
+        bridge.Submit(raw,Environment.TickCount64);
+        await Task.Delay(80,token);
+        check(engine.Output==new Signal() && bridge.Feedback(Environment.TickCount64)==new Signal(),"background feedback suppressed");
+        focus(true);
+        engine.Enabled=false;
+        bridge.Submit(raw,Environment.TickCount64);
+        await Until(false);
+        check(frame.SequenceEqual(state) && engine.Output==new Signal(),"pause preserves gamepad controls");
+        speakers.Close();
+        check(await Reply("{}")=="bus/7/remove 5","stream failure removes only the session device");
+        check(await Reply("{\"devices\":[{}]}")=="bus/7/list","inspect bus before cleanup");
+        Expect(()=>!bridge.Connected,"disconnected bridge stops forwarding");
+        engine.ToggleBridge(port);
+        check(!server.Pending(),"leave a bus with other devices intact");
+        engine.Enabled=true;
+        Expect(()=>engine.Output.Left>0,"return to regular game audio");
+        engine.ToggleBridge(port);
+        check(await Reply("{\"server\":\"other\",\"version\":\"0.10.1\"}")=="ping","probe unexpected local service");
+        Expect(()=>engine.Bridge!.Status.StartsWith("Start VIIPER"),"reject unexpected local service");
+        engine.ToggleBridge(port);
+        check(!server.Pending(),"no controller created on wrong server");
+        engine.ToggleBridge(port);
+        await Reply(identity);
+        await Reply("{\"busId\":9}");
+        await Reply("{\"status\":409}");
+        check(await Reply("{\"devices\":[]}")=="bus/9/list","check for devices after failed USB attachment");
+        check(await Reply("{}")=="bus/remove 9","clean up only the empty bus after attachment failure");
+        Expect(()=>engine.Bridge!.Status.Contains("USB/IP") && engine.Output==new Signal(),"report attachment failure without simulated feedback");
+        engine.ToggleBridge(port);
+    }
+}

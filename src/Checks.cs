@@ -99,6 +99,9 @@ static class Checks
             Expect(()=>engine.GamePid==0 && engine.Output==new Signal(),"leaving FFXIV-only mode drops the background game");
             Volatile.Write(ref foreground,43);
             Expect(()=>engine.GamePid==43 && engine.Output.Left>0,"Any game follows foreground game");
+            BridgeChecks.Run(engine,active=>Volatile.Write(ref foreground,active?43:0),check);
+            engine.Rules=new GameRules(GameScope.Any,[]);
+            Expect(()=>engine.GamePid==43 && engine.Output.Left>0,"multi-game audio works after bridge test");
             Volatile.Write(ref foreground,0);
             Expect(()=>engine.GamePid==0 && engine.Output==new Signal(),"focus loss stops both grips",550);
             engine.Rules=new GameRules(GameScope.PlayStation,[]);

@@ -1,0 +1,49 @@
+FFXIV   /   DualSense beta   /   Windows 11 x64
+
+Use this optional experiment to test whether FFXIV sends its own effects to a virtual USB DualSense. So far it has only passed simulated tests. You can keep using normal audio mode without any extra software.
+
+Check your original setup
+
+1. Keep Steam Input enabled for your Valve controller. Connect it by USB, choose the controller in Haptic and press Test grips. Expect left, a pause, then right.
+2. Note your current FFXIV Device and vibration settings. Click Pause feedback and repeat a familiar action in the game. Any remaining vibration comes from outside Haptic. The Xbox 360 name is common with Steam Input and cannot tell you if the game sends rumble. Gamepad Type changes the displayed symbols.
+3. Test each trackpad and the overlay. Save your Steam layout before making changes. Close FFXIV before setting up the virtual device.
+
+Optional software
+
+This ZIP contains no drivers or VIIPER server. The virtual controller is visible across Windows and adds audio devices. Only continue if you are comfortable with this and the game's rules. Haptic itself needs no administrator privileges.
+
+Use the standalone Windows x64 VIIPER 0.10.1 server and its recommended Windows USB/IP client. The client installs a system driver and may require administrator approval and a restart. Follow the official instructions and leave Windows security protections on.
+
+https://github.com/Alia5/VIIPER/releases/tag/v0.10.1
+https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/getting-started/installation.md
+https://github.com/vadimgrn/usbip-win2
+
+Use a dedicated server for this test. In the folder containing the VIIPER executable, use its server subcommand with the three options below on the same line. These addresses keep both services on this PC. Leave the server running while playing.
+
+  --usb.addr=127.0.0.1:43241
+  --api.addr=127.0.0.1:43242
+  --api.auto-attach-local-client=true
+
+Connect and test
+
+1. Disconnect any real DualSense. Choose Final Fantasy XIV only, then DualSense beta and Connect. Haptic contacts the local server on port 43242. It leaves the Steam layout, game files and physical controller driver alone.
+2. Wait for DualSense detected. If Windows USB/IP stays pending, check the server for attachment errors. Keep your usual speakers or headphones and microphone as the Windows defaults. Leave the virtual playback endpoint enabled so the game can send haptics. Haptic discards speaker data and never uses the microphone.
+3. Launch FFXIV. In System Configuration > Gamepad Settings, enable the gamepad and select the new DualSense or Wireless Controller under Device. Enable DualSense / DUALSHOCK 4 functionality and vibration if available. Apply. If you still see only Xbox, restart the game once with the bridge running. Steam may be translating the virtual controller too. Keep Steam Input for the Valve controller. If you cannot expose the Sony device separately, return to audio.
+4. With FFXIV in focus, test movement and buttons somewhere safe. A, B, X and Y map to cross, circle, square and triangle. The bridge copies physical sticks, triggers, shoulders, D-pad and standard buttons. It does not import Steam remaps or forward trackpads, rear buttons, Steam shortcuts or gyro. Steam still handles both pads. Try keyboard and mouse bindings first. Xbox-only bindings may be ignored by the selected virtual device. Verify each pad and the Steam overlay separately. The overlay may leave game input active. Stop if actions repeat or go to the wrong place.
+5. Walk on grass and wood, then try a jump, landing and flight. Return to Haptic to check the session indicators. The bars stop when you switch away from FFXIV.
+
+Read the indicators
+
+DualSense detected means Windows lists a matching controller. It cannot prove FFXIV chose it.
+Steam Controller input received means Haptic saw a physical report while FFXIV had focus.
+Haptic audio received means nonzero samples arrived on a dedicated haptic channel while FFXIV had focus. Haptic converts this to grip intensity. It cannot identify the sending process or reproduce the exact waveform.
+Rumble received means an ordinary motor command arrived. Rumble alone does not confirm dedicated haptics.
+A dash means no such signal has arrived this session. Other software using the virtual device can also send signals. Test grips and Try 4 effects are local tests only.
+
+Grip strength still applies. Audio profiles, sensitivity and trigger taps are bypassed. The triggers cannot change resistance. Pause feedback stops automatic grip output and leaves gameplay controls connected. Minimize Haptic while playing.
+
+Return to your original setup
+
+Select your previous gamepad in FFXIV. Click Return to audio or close Haptic. Stop the dedicated VIIPER server when finished. Check Windows audio defaults and restart FFXIV if it needs to refresh its devices. Stopping the bridge does not uninstall the USB/IP driver. Use the vendor's removal instructions if you installed it just for this test and no other app needs it.
+
+For feedback, include the Device name shown in FFXIV, the session indicators, whether both trackpads worked and any duplicate actions. Leave out account details, device IDs and personal paths.
