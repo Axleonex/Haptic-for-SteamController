@@ -111,16 +111,40 @@ static class BridgeChecks
             check(SpinWait.SpinUntil(condition,ms),name);
         const string identity="{\"server\":\"VIIPER\",\"version\":\"v0.10.1\"}";
         var ping=DualSenseBridge.Probe(port,token);
-        check(await Reply(identity)=="ping" && await ping && !server.Pending(),"software check only pings the local simulator");
+        check(await Reply(identity)=="ping" && (await ping).Supported && !server.Pending(),"software check only pings the local simulator");
         var wrong=DualSenseBridge.Probe(port,token);
-        check(await Reply(identity.Replace("0.10.1","0.9.0"))=="ping" && !await wrong,
+        check(await Reply(identity.Replace("0.10.1","0.9.0"))=="ping" && !(await wrong).Supported,
             "setup rejects a different server version");
+        using var alternate=new TcpListener(IPAddress.Loopback,0);
+        alternate.Start();
+        int alt=((IPEndPoint)alternate.LocalEndpoint).Port;
+        var preferred=DualSenseBridge.Discover(token,port,alt);
+        check(await Reply(identity.Replace("v0.10.1","0.10.2"))=="ping" &&
+            (await preferred)==new ViiperServer(port,"0.10.2") && !alternate.Pending(),
+            "prefer a compatible guided server and skip the default port");
+        const string updated="{\"server\":\"VIIPER\",\"version\":\"v0.10.3\"}";
+        var discovery=DualSenseBridge.Discover(token,alt,port);
+        using (var invalid=await alternate.AcceptTcpClientAsync(token))
+        {
+            var stream=invalid.GetStream();
+            check(await Command(stream)=="ping","only ping the primary server during discovery");
+            await stream.WriteAsync("[]"u8.ToArray(),token);
+        }
+        check(await Reply(updated)=="ping" && (await discovery)==new ViiperServer(port,"0.10.3"),
+            "recognize 0.10.3 on the alternate port after an invalid primary response");
+        alternate.Stop();
+        var fallback=DualSenseBridge.Discover(token,alt,port);
+        check(await Reply(updated)=="ping" && (await fallback).Port==port,
+            "discover an existing server when the guided port is closed");
+        foreach (string bad in new[]{"0.10.4","0.10.3-dev","vv0.10.3","0.10.30"})
+            check(!ViiperServer.Identify(port,JsonSerializer.Deserialize<JsonElement>(
+                identity.Replace("v0.10.1",bad))).Supported,"reject unverified version "+bad);
         engine.ToggleBridge(port);
         check(engine.Bridge==null,"virtual pad restricted to FFXIV scope");
         engine.Rules=GameRules.Default;
-        engine.ToggleBridge(port);
+        engine.ToggleBridge((await discovery).Port);
         var bridge=engine.Bridge!;
-        check(await Reply(identity)=="ping","identify simulator before creating devices");
+        check(await Reply(updated)=="ping","recheck the selected server before creating devices");
         check(await Reply("{\"busId\":7}")=="bus/create","request an independent bus");
         TcpListener? audioServer=null;
         await Reply("{\"busId\":7,\"devId\":\"5\",\"type\":\"dualsense_full\"}",command=>{
@@ -174,6 +198,11 @@ static class BridgeChecks
         bridge.ResetIndicators();
         check(bridge.Seen==0 && bridge.SawInput,"clear one action without dropping controller");
         Expect(()=>engine.Output==new Signal(),"expired haptic audio stops both grips");
+        bridge.ConfirmDevice();
+        check(bridge.DeviceConfirmed && !bridge.SawInput && !bridge.SawHaptics,
+            "device selection requires fresh in-game evidence");
+        bridge.ResetGame();
+        check(!bridge.DeviceConfirmed,"restarting the game clears device confirmation");
         byte[] effect=new byte[37];
         effect[0]=4;
         effect[9]=0x25;
@@ -216,7 +245,7 @@ static class BridgeChecks
         Expect(()=>engine.Output.Left>0,"return to regular game audio");
         engine.ToggleBridge(port);
         check(await Reply("{\"server\":\"other\",\"version\":\"0.10.1\"}")=="ping","probe unexpected local service");
-        Expect(()=>engine.Bridge!.Status.StartsWith("Start VIIPER"),"reject unexpected local service");
+        Expect(()=>engine.Bridge!.Status.StartsWith("Unexpected reply"),"reject unexpected local service");
         engine.ToggleBridge(port);
         check(!server.Pending(),"no controller created on wrong server");
         engine.ToggleBridge(port);

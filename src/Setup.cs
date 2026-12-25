@@ -4,14 +4,16 @@ using System.Security.Cryptography;
 
 namespace HapticForSteamController;
 
-enum SetupAction { Wait, Resume, Strength, Test, Confirm, Install, Start, Connect, Retry, Sound, Game, Done }
+enum SetupAction { Wait, Resume, Strength, Test, Confirm, Install, Start, Connect, Retry, Sound, Game, SelectDevice, Done }
 enum Light { Pending, Good, Warn, Bad }
 record SetupRow(string Name,string Value,Light Light);
 record Instruction(SetupAction Action,string Title,string Detail,string Button,string Help);
 record SetupFacts
 {
     public bool Beta,Paused,Zero,Open,TestRunning,TestSent,Confirmed,TryExisting;
-    public bool? Driver,Server;
+    public bool? Driver;
+    public ViiperServer? Server;
+    public bool DeviceConfirmed;
     public string? Controller,Error;
     public bool Linking,Linked,Sony,Game,Input,Left,Right,AudioFailed;
     public Playback? Playback;
@@ -20,9 +22,7 @@ record SetupFacts
 static class SetupGuide
 {
     internal const string DriverUrl="https://github.com/vadimgrn/usbip-win2/releases/latest";
-    internal const string ServerUrl="https://github.com/Alia5/VIIPER/releases/tag/v0.10.1";
-    // Published SHA-256 of the standalone Windows amd64 server, not the installer.
-    internal const string ServerHash="813509C17016934E0ED9349C4FF03AB1AD8BA23503AA8C3A9C1B4120F4ABDD7F";
+    internal const string ServerUrl="https://github.com/Alia5/VIIPER/releases/tag/v0.10.3";
     internal static bool? DriverInstalled()
     {
         try
@@ -48,17 +48,26 @@ static class SetupGuide
         check(Step(normal)==SetupAction.Done && rows.Count==3,"game audio needs no extra software");
         check(Step(normal with {AudioFailed=true})!=SetupAction.Done && Step(normal with {Open=false})!=SetupAction.Done,
             "lost device or audio failure prevents false readiness");
-        var beta=normal with {Beta=true,Driver=false,Server=false};
+        var found=new ViiperServer(3242,"0.10.3");
+        var beta=normal with {Beta=true,Driver=false,Server=new(3242)};
         check(Step(beta)==SetupAction.Install && rows.Count==7,"driver comes before server in beta");
-        check(Step(beta with {Server=true})==SetupAction.Install &&
-            Step(beta with {Server=true,TryExisting=true})==SetupAction.Connect,
+        check(Step(beta with {Server=found})==SetupAction.Install &&
+            Step(beta with {Server=found,TryExisting=true})==SetupAction.Connect,
             "allow an existing alternate USB client only on request");
         check(Step(beta with {Driver=true})==SetupAction.Start,"guide user to missing local server");
-        beta=beta with {Driver=true,Server=true};
+        check(Step(beta with {Driver=true,Server=new(3242,"0.9.0")})==SetupAction.Start &&
+            rows[3].Value.Contains("0.9.0"),"show unsupported version instead of a missing server");
+        beta=beta with {Driver=true,Server=found};
+        check(Step(beta)==SetupAction.Connect && rows[3].Value.Contains("0.10.3") && rows[3].Value.Contains("3242"),
+            "display the compatible server version and selected port");
         check(Step(beta)==SetupAction.Connect && Step(beta with {Sony=true})==SetupAction.Wait,
             "require explicit connection and prevent a second virtual device");
         check(Step(beta with {Error="Test failure"})==SetupAction.Retry,"bridge failure provides recovery");
         beta=beta with {Linked=true,Sony=true,Game=true,Input=true,Left=true};
+        var unconfirmed=Assess(beta with {Playback=new("Test",PlaybackState.Quad)},rows);
+        check(unconfirmed.Action==SetupAction.SelectDevice && unconfirmed.Detail.Contains("Wireless Controller")
+            && rows[6].Light!=Light.Good,"input and haptics alone cannot confirm the FFXIV device");
+        beta=beta with {DeviceConfirmed=true};
         foreach (var state in new[]{ PlaybackState.WrongLayout, PlaybackState.Disabled, PlaybackState.Muted,
             PlaybackState.Missing,PlaybackState.RearSilent,PlaybackState.Unknown })
             check(Step(beta with {Playback=new("Test",state)})==SetupAction.Sound,"playback recovery for "+state);
@@ -79,7 +88,7 @@ static class SetupGuide
         bool live=s.Linked && s.Sony;
         bool quad=live && (s.Playback?.State==PlaybackState.Quad ||
             s.Playback?.State==PlaybackState.LevelsUnknown && s.Game && s.Left && s.Right);
-        bool game=s.Game && s.Input && (s.Left || s.Right);
+        bool game=live && s.Game && s.DeviceConfirmed && s.Input && (s.Left || s.Right);
         bool conflict=s.Sony && !s.Linked && !s.Linking;
         rows.Add(new("Steam Controller",s.Controller==null?"Not detected":s.Paused?"Paused":
             controller?s.Controller:"Cannot open",controller && !s.Paused ? Light.Good : s.Paused ? Light.Warn : Light.Bad));
@@ -90,8 +99,8 @@ static class SetupGuide
         {
             rows.Add(new("USB/IP driver",s.Driver==true?"Installed":live?"In use":s.Driver==false?"Not detected":s.Server==null?"Checking…":"Unconfirmed",
                 s.Driver==true || live ? Light.Good : s.Driver==false ? Light.Bad : Light.Warn));
-            rows.Add(new("VIIPER 0.10.1",s.Server==true || s.Linked?"Listening":s.Server==false?"No matching server":"Checking…",
-                s.Server==true || s.Linked?Light.Good:s.Server==false?Light.Bad:Light.Warn));
+            rows.Add(new("VIIPER server",s.Server?.Label ?? "Checking…",
+                s.Server?.Supported==true || s.Linked?Light.Good:s.Server!=null?Light.Bad:Light.Warn));
             rows.Add(new("Virtual DualSense",live?"Detected":s.Error!=null?"Connection failed":conflict?"Already present":
                 s.Linking || s.Linked?"Waiting for USB":"Not connected",
                 live?Light.Good:s.Error!=null || conflict?Light.Bad:s.Linking || s.Linked?Light.Warn:Light.Pending));
@@ -100,7 +109,7 @@ static class SetupGuide
                     PlaybackState.RearSilent=>"Rear volume at zero",PlaybackState.LevelsUnknown=>"Rear levels hidden",
                     PlaybackState.WrongLayout=>"Check layout",_=>"Check playback" },
                 quad?Light.Good:!live?Light.Pending:s.Playback==null || s.Playback.State==PlaybackState.LevelsUnknown?Light.Warn:Light.Bad));
-            rows.Add(new("FFXIV signals",!s.Game?"Waiting for game":!s.Input?"Waiting for input":
+            rows.Add(new("FFXIV signals",!live?"Waiting for pad":!s.Game?"Waiting for game":!s.DeviceConfirmed?"Confirm game device":!s.Input?"Waiting for input":
                 !game?"Waiting for haptics":"Input and haptics",game?Light.Good:live?Light.Warn:Light.Pending));
         }
         else rows.Add(new("Game audio",s.AudioFailed?"Audio unavailable":s.Game?"Game detected":"Starts with your game",
@@ -108,9 +117,9 @@ static class SetupGuide
 
         const string usb="Try a USB data cable directly to the PC. Keep Steam open with a Gamepad layout. For a Puck, wake the controller and choose its slot on the main window. Close other controller utilities if access fails.";
         const string driver="Open the official USB/IP page and choose the Windows x64 installer under Assets. It installs a system driver and may request administrator access. Restart Windows if prompted. Then reopen this guide. Leave security protections on.";
-        const string server="Download viiper-windows-amd64.exe under Assets for v0.10.1. Choose Start server and select that file. Allow the local server to run while playing. If another copy is running on different ports, exit it from its tray icon first.";
+        const string server="Haptic checks local API ports 43242 and 3242 for VIIPER 0.10.1, 0.10.2 or 0.10.3. Exit any unused copy from the tray. Choose Start server and select the official viiper-windows-amd64.exe or viiper.exe. Keep it running while playing.";
         const string sound="Open Windows Sound. Under Playback, enable the virtual controller. Select it and choose Configure, then Quadraphonic if available. Check Properties, Levels and Balance. Both rear channels should be above zero. Keep your usual speakers as default.";
-        const string routing="Connect before launching FFXIV. Under System Configuration, open Gamepad Settings. Select the new controller and enable DualSense functionality. If you see only Xbox, check DS4Windows, reWASD and Steam's PlayStation settings. Keep Steam Input for the Valve controller and test both trackpads.";
+        const string routing="In FFXIV, open System Configuration → Gamepad Settings → Device. Select Wireless Controller or DualSense, enable DualSense / DUALSHOCK 4 functionality and apply. Gamepad Type only changes icons.\n\nOnly Xbox listed? Restart FFXIV with Haptic connected. Check Steam's PlayStation controller settings and any remappers. Keep Steam Input for the Valve controller. If needed, temporarily turn off the Steam Overlay for FFXIV, restart and retest. Restore it afterwards and test both trackpads.";
         if (s.Controller==null) return new(SetupAction.Wait,"Connect your controller",
             "Plug in your two-stick Steam Controller with a USB data cable, or wake it on the Puck. Keep Steam open. This page checks automatically.","Check again",usb);
         if (s.Paused) return new(SetupAction.Resume,"Resume feedback","Automatic vibration is paused. Resume to continue the test.","Resume feedback",usb);
@@ -133,15 +142,15 @@ static class SetupGuide
         if (s.Linking) return new(SetupAction.Wait,"Connecting to VIIPER…","Waiting for the local server to create a virtual USB controller.","",server);
         if (!s.Linked)
         {
-            if (s.Driver==false && !(s.Server==true && s.TryExisting)) return new(SetupAction.Install,"Install the USB/IP driver",
+            if (s.Driver==false && !(s.Server?.Supported==true && s.TryExisting)) return new(SetupAction.Install,"Install the USB/IP driver",
                 "Choose the x64 installer under Assets. Follow its prompts and restart if asked. This is optional system software. Game audio works without it.","Open driver page",driver);
             if (s.Server==null) return new(SetupAction.Wait,"Checking local software…","Looking for the USB/IP driver and a compatible VIIPER server on this PC.","",driver);
-            if (!s.Server.Value) return new(SetupAction.Start,"Start the local server",
-                "Download viiper-windows-amd64.exe from VIIPER 0.10.1. Choose Start server and select that file. Already have it? Skip the download.","Start server",server);
+            if (!s.Server.Supported) return new(SetupAction.Start,s.Server.Version!=null?"Update the VIIPER server":"Start the local server",
+                "Use VIIPER 0.10.1, 0.10.2 or 0.10.3. Exit the old tray copy first. Choose Start server and select viiper-windows-amd64.exe or viiper.exe.","Start server",server);
             return new(SetupAction.Connect,"Connect a virtual DualSense",
                 (s.Driver!=true?"Driver unconfirmed. Check USB/IP first. ":"")+"Connect adds a controller and audio device across Windows for this session. Leave Steam in charge of the two trackpads.","Connect",driver+" "+server);
         }
-        if (!s.Sony) return new(SetupAction.Wait,"Waiting for Windows USB/IP","The server is connected. Windows still needs to attach the virtual controller. If it stays here, check the driver and reconnect.","Check again",driver);
+        if (!s.Sony) return new(SetupAction.Wait,"Waiting for Windows USB/IP","Waiting for Windows to attach the controller. If stuck, check USB/IP and use Start server in Haptic to enable automatic attachment.","Check again",driver+" "+server);
         if (s.Playback==null) return new(SetupAction.Wait,"Checking controller audio…","Reading the speaker layout and volume without changing your settings.","",sound);
         if (!quad && s.Playback.State!=PlaybackState.LevelsUnknown)
         {
@@ -154,11 +163,13 @@ static class SetupGuide
             };
             return new(SetupAction.Sound,"Check controller playback",reason,"Windows Sound",sound);
         }
-        if (!s.Game) return new(SetupAction.Game,"Launch Final Fantasy XIV","Start FFXIV through Steam or your usual launcher. In Gamepad Settings select the virtual controller and enable DualSense functionality.","Play on Steam",routing);
+        if (!s.Game) return new(SetupAction.Game,"Launch Final Fantasy XIV","Start FFXIV through Steam or your usual launcher. In Gamepad Settings, select Wireless Controller or DualSense under Device.","Play on Steam",routing);
+        if (!s.DeviceConfirmed) return new(SetupAction.SelectDevice,"Select Wireless Controller",
+            "In FFXIV, open System Configuration → Gamepad Settings → Device. Choose Wireless Controller or DualSense. Enable DualSense / DUALSHOCK 4 functionality and apply.","I selected it",routing);
         if (!quad || !game) return new(SetupAction.Wait,"Try a step or landing",
             !s.Input?"Switch to FFXIV and move with the controller. Come back here after testing both trackpads.":!quad?
             "Windows hides rear levels. Try movement and combat until both rear channels register.":"Controller input arrived. Walk or jump in FFXIV to check for dedicated vibration signals.","Check again",routing+" "+sound);
-        return new(SetupAction.Done,"Ready to play","Both grips are confirmed. FFXIV had focus when controller input and haptic audio arrived. Check for double inputs and test both trackpads. Minimize Haptic to play.","Finish",routing);
+        return new(SetupAction.Done,"Ready to play","You confirmed the game device. Haptic received input and haptic audio while FFXIV had focus. Test both trackpads and check for double inputs before playing.","Finish",routing);
     }
 }
 
@@ -184,12 +195,15 @@ sealed partial class Dashboard
         Save("test",example);
         Save("confirm",example with {TestSent=true});
         Save("ready",example with {Confirmed=true});
-        var beta=example with {Beta=true,Confirmed=true,Driver=true,Server=false};
+        var beta=example with {Beta=true,Confirmed=true,Driver=true,Server=new(3242)};
         Save("driver",beta with {Driver=false});
         Save("server",beta);
-        beta=beta with {Server=true,Linked=true,Sony=true};
+        Save("unsupported",beta with {Server=new(3242,"0.9.0")});
+        beta=beta with {Server=new(3242,"0.10.3"),Linked=true,Sony=true};
         Save("sound",beta with {Playback=new("Stereo • choose Quadraphonic if available  (48000 Hz)",PlaybackState.WrongLayout)});
-        Save("verified",beta with {Input=true,Game=true,Left=true,Right=true,Playback=new("Quadraphonic",PlaybackState.Quad)});
+        beta=beta with {Input=true,Game=true,Left=true,Right=true,Playback=new("Quadraphonic",PlaybackState.Quad)};
+        Save("select",beta);
+        Save("verified",beta with {DeviceConfirmed=true});
     }
     SetupWindow? wizard;
     void OpenSetup(bool beta)
@@ -216,7 +230,8 @@ sealed partial class Dashboard
         readonly System.Windows.Forms.Timer timer=new(){ Interval=250 };
         readonly CancellationTokenSource closing=new();
         bool beta,scanning,launching,tryExisting;
-        bool? server,driver;
+        ViiperServer? server;
+        bool? driver;
         long nextScan,started;
         Endpoint? confirmed;
         Engine.GripTest? testing;
@@ -284,7 +299,7 @@ sealed partial class Dashboard
             beta=useBeta;
             tryExisting=false;
             epoch++;
-            inspected=null; playback=null; server=driver=null; nextScan=0;
+            inspected=null; playback=null; server=null; driver=null; nextScan=0;
             regular.BackColor=beta?Bg:PanelColor;
             regular.ForeColor=beta?Muted:Mint;
             betaButton.BackColor=beta?PanelColor:Bg;
@@ -317,7 +332,8 @@ sealed partial class Dashboard
                 Beta=beta,TryExisting=tryExisting,Confirmed=selected!=null && selected==confirmed,Zero=engine.Strength==0,Paused=!engine.Enabled,
                 TestRunning=testing is {Complete:false},TestSent=testing?.Complete==true,
                 Linked=bridge?.Connected==true,Linking=bridge is {Connected:false,Finished:false},
-                Error=bridge?.Finished==true?bridge.Status:null,Sony=Controller.SonyHid,Server=server,Driver=driver,
+                Error=bridge?.Finished==true?bridge.Status:null,Sony=Controller.SonyHid,Server=bridge?.Server ?? server,Driver=driver,
+                DeviceConfirmed=bridge?.DeviceConfirmed==true,
                 Input=bridge?.SawInput==true,Game=engine.GamePid>0,Playback=playback,
                 Left=(bridge?.Seen&Observed.Left)==Observed.Left,Right=(bridge?.Seen&Observed.Right)==Observed.Right,
                 AudioFailed=engine.Game.StartsWith("Audio error",StringComparison.Ordinal)
@@ -344,7 +360,7 @@ sealed partial class Dashboard
             {
                 var check=await Task.Run(async ()=>{
                     bool? installed=SetupGuide.DriverInstalled();
-                    bool ok=b?.Connected==true || await DualSenseBridge.Probe(43242,token);
+                    var ok=b?.Server ?? await DualSenseBridge.Discover(token);
                     Playback? info=b?.Connected==true && Controller.SonyHid ? QuadAudio.InspectController(engine.GamePid) : null;
                     return (installed,ok,info);
                 },token);
@@ -353,7 +369,7 @@ sealed partial class Dashboard
                 nextScan=Environment.TickCount64+3500;
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { nextScan=Environment.TickCount64+3500; server=false; }
+            catch (Exception) { nextScan=Environment.TickCount64+3500; server=new(0,Issue:"Server check failed"); }
             finally { scanning=false; }
         }
 
@@ -374,7 +390,8 @@ sealed partial class Dashboard
             main.Visible=step.Button.Length>0 && !launching;
             alternative.Text=step.Action switch {
                 SetupAction.Start=>"Get VIIPER", SetupAction.Confirm=>"Test again",
-                SetupAction.Done=>"Test again", SetupAction.Install=>state.Server==true?"Try existing driver":"Check again",
+                SetupAction.Done=>"Test again", SetupAction.Install=>state.Server?.Supported==true?"Try existing driver":"Check again",
+                SetupAction.SelectDevice=>"Only Xbox?",
                 _=>state.Beta?"Setup steps":""
             };
             alternative.Visible=alternative.Text.Length>0;
@@ -402,7 +419,8 @@ sealed partial class Dashboard
                     {
                         case SetupAction.Confirm: case SetupAction.Done: Test(); break;
                         case SetupAction.Start: Browse(SetupGuide.ServerUrl); break;
-                        case SetupAction.Install: tryExisting=server==true; nextScan=0; break;
+                        case SetupAction.Install: tryExisting=server?.Supported==true; nextScan=0; break;
+                        case SetupAction.SelectDevice: Fix(); break;
                         default: ShowGuide(); break;
                     }
                 }
@@ -415,9 +433,9 @@ sealed partial class Dashboard
                     case SetupAction.Install: Browse(SetupGuide.DriverUrl); break;
                     case SetupAction.Start: Launch(); break;
                     case SetupAction.Connect:
-                        if (engine.Bridge!=null || Controller.SonyHid || engine.Selected==null) return;
+                        if (engine.Bridge!=null || Controller.SonyHid || engine.Selected==null || server?.Supported!=true) return;
                         owner.scope.SelectedIndex=0;
-                        engine.ToggleBridge();
+                        engine.ToggleBridge(server.Port);
                         owner.UpdateState();
                         nextScan=0;
                         break;
@@ -429,6 +447,9 @@ sealed partial class Dashboard
                         Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"control.exe"),"mmsys.cpl,,0") {UseShellExecute=false});
                         break;
                     case SetupAction.Game: owner.gameButton.PerformClick(); break;
+                    case SetupAction.SelectDevice:
+                        if (engine.GamePid>0 && engine.Bridge is {Connected:true} bridge) bridge.ConfirmDevice();
+                        break;
                     case SetupAction.Done: Close(); return;
                     default: engine.Rescan(); nextScan=0; break;
                 }
@@ -504,13 +525,13 @@ sealed partial class Dashboard
         // by the user, pinned to the upstream release, with loopback listeners.
         void Launch()
         {
-            using var picker=new OpenFileDialog { Title="Select the VIIPER 0.10.1 Windows x64 server",
-                Filter="VIIPER server|viiper-windows-amd64.exe|Applications|*.exe",CheckFileExists=true };
+            using var picker=new OpenFileDialog { Title="Select the VIIPER Windows x64 server",
+                Filter="VIIPER server|viiper-windows-amd64.exe;viiper.exe|Applications|*.exe",CheckFileExists=true };
             if (picker.ShowDialog(this)!=DialogResult.OK) return;
             using var file=new FileStream(picker.FileName,FileMode.Open,FileAccess.Read,FileShare.Read);
-            if (Convert.ToHexString(SHA256.HashData(file))!=SetupGuide.ServerHash)
+            if (!ViiperServer.Releases.ContainsValue(Convert.ToHexString(SHA256.HashData(file))))
             {
-                MessageBox.Show(this,"This file does not match the official Windows x64 VIIPER 0.10.1 server. Choose Get VIIPER to download the correct version.",Text);
+                MessageBox.Show(this,"Choose the official Windows x64 server for VIIPER 0.10.1, 0.10.2 or 0.10.3. This file did not pass verification. Get VIIPER opens the download page.",Text);
                 return;
             }
             if (MessageBox.Show(this,"Start the verified VIIPER server on this PC? It stays running after Haptic closes. Exit it from the VIIPER system tray icon when finished.",
@@ -520,7 +541,7 @@ sealed partial class Dashboard
             {
                 using var process=Process.Start(new ProcessStartInfo(picker.FileName) {
                     WorkingDirectory=Environment.SystemDirectory,UseShellExecute=false,CreateNoWindow=true,
-                    ArgumentList={"server","--usb.addr=127.0.0.1:43241","--api.addr=127.0.0.1:43242",
+                    ArgumentList={"server","--usb.addr=127.0.0.1:43241",$"--api.addr=127.0.0.1:{ViiperServer.GuidedPort}",
                         "--api.auto-attach-local-client=true","--update-notify=none"}
                 });
                 server=null;

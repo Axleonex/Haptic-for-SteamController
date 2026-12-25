@@ -146,7 +146,7 @@ sealed class Engine : IDisposable
     }
     public void Test() { CancelTest(); LastTest=new(); Interlocked.Exchange(ref testUntil, Environment.TickCount64 + 850); }
     public void Preview() { CancelTest(); Interlocked.Exchange(ref previewUntil,Environment.TickCount64+3200); }
-    public void ToggleBridge(int port=43242)
+    public void ToggleBridge(int port=ViiperServer.GuidedPort)
     {
         CancelTest();
         Hints.Clear();
@@ -207,6 +207,7 @@ sealed class Engine : IDisposable
                         {
                             int current=findGame?.Invoke() ?? GameId();
                             if (bridgePid!=current) bridge.ResetGame();
+                            if (bridge.DeviceConfirmed && !Controller.SonyHid) bridge.ResetGame();
                             GamePid=bridgePid=current;
                             next=now+750;
                         }

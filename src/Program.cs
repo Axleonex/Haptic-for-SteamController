@@ -125,7 +125,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.6";
+        Text="Haptic for SteamController 1.7";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -506,7 +506,7 @@ sealed partial class Dashboard : Form
         if (bridge!=null)
         {
             source.Text=!bridge.Connected ? bridge.Status : Controller.SonyHid ?
-                "DualSense detected  •  Select it in FFXIV" : "VIIPER linked  •  Waiting for Windows USB/IP";
+                (bridge.DeviceConfirmed ? "FFXIV device confirmed by player" : "Select Wireless Controller in FFXIV") : "VIIPER linked  •  Waiting for Windows USB/IP";
             info.Text="This session    •    Haptic audio "+(bridge.SawHaptics?"received":"—")+
                 "    /    Rumble "+(bridge.SawRumble?"received":"—");
             linked.Text=bridge.SawInput ? "Steam Controller input received" :

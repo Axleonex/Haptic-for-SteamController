@@ -41,7 +41,34 @@ sealed class TriggerCues
     }
 }
 
-// VIIPER 0.10.1 dualsense_full TCP protocol. All connections stay on this PC.
+// Only these upstream Windows amd64 binaries can be started by Guided setup.
+sealed record ViiperServer(int Port,string? Version=null,string? Issue=null)
+{
+    internal const int GuidedPort=43242, DefaultPort=3242;
+    internal static readonly Dictionary<string,string> Releases=new() {
+        ["0.10.1"]="813509C17016934E0ED9349C4FF03AB1AD8BA23503AA8C3A9C1B4120F4ABDD7F",
+        ["0.10.2"]="BA0607E1064BE9914F67B7A3548183B7981E2310AFCCB28474AD40AAF0D481CB",
+        ["0.10.3"]="F5EF497871CFD6CEEE7819964A6759A73EB7C7DE2B4CE6AC471974D5B2B96F81"
+    };
+    public bool Supported=>Version!=null && Releases.ContainsKey(Version);
+    public string Label=>Supported ? $"{Version} on port {Port}" :
+        Version!=null ? $"Unsupported {Version}" : Issue ?? "No server on 43242 or 3242";
+    internal static ViiperServer Identify(int port,JsonElement ping)
+    {
+        if (ping.ValueKind==JsonValueKind.Object && ping.TryGetProperty("server",out var server)
+            && server.ValueKind==JsonValueKind.String && string.Equals(server.GetString(),"VIIPER",StringComparison.OrdinalIgnoreCase)
+            && ping.TryGetProperty("version",out var version) && version.ValueKind==JsonValueKind.String)
+        {
+            var v=version.GetString()!;
+            if (v.StartsWith('v')) v=v[1..];
+            if (v.Length is >0 and <=16 && v.All(c=>char.IsAsciiDigit(c) || c=='.')) return new(port,v);
+            return new(port,Issue:"Unknown VIIPER build");
+        }
+        return new(port,Issue:$"Unexpected reply on {port}");
+    }
+}
+
+// VIIPER dualsense_full TCP protocol. All connections stay on this PC.
 sealed class DualSenseBridge : IDisposable
 {
     const int InputSize=33, FeedbackSize=37;
@@ -61,10 +88,19 @@ sealed class DualSenseBridge : IDisposable
     public bool SawHaptics=>(Seen&(Observed.Left|Observed.Right))!=0;
     public bool SawRumble=>(Seen&Observed.Rumble)!=0;
     public void ResetIndicators()=>Interlocked.Exchange(ref seen,0);
-    public void ResetGame() { ResetIndicators(); SawInput=false; pcm=rumble=new(); }
+    public volatile bool DeviceConfirmed;
+    public void ResetGame() { DeviceConfirmed=false; ResetIndicators(); SawInput=false; pcm=rumble=new(); }
+    public void ConfirmDevice()
+    {
+        // Require fresh input and audio after the player applies the in-game selection.
+        ResetIndicators();
+        SawInput=false;
+        DeviceConfirmed=true;
+    }
     internal bool Finished=>session.IsCompleted;
 
-    public DualSenseBridge(Func<bool> focused,int port=43242)
+    public ViiperServer? Server { get; private set; }
+    public DualSenseBridge(Func<bool> focused,int port=ViiperServer.GuidedPort)
     {
         this.port=port;
         this.focused=focused;
@@ -226,14 +262,23 @@ sealed class DualSenseBridge : IDisposable
     }
 
     Task<JsonElement> Request(string command,CancellationToken token)=>Request(port,command,token);
-    internal static bool Compatible(JsonElement ping)=>
-        string.Equals(ping.GetProperty("server").GetString(),"VIIPER",StringComparison.OrdinalIgnoreCase)
-        && ping.GetProperty("version").GetString()?.TrimStart('v')=="0.10.1";
-
-    internal static async Task<bool> Probe(int port,CancellationToken token)
+    internal static async Task<ViiperServer> Probe(int port,CancellationToken token)
     {
-        try { return Compatible(await Request(port,"ping",token)); }
-        catch (Exception) { return false; }
+        try { return ViiperServer.Identify(port,await Request(port,"ping",token)); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { return new(port,Issue:$"Timeout on port {port}"); }
+        catch (SocketException e) when (e.SocketErrorCode==SocketError.ConnectionRefused) { return new(port); }
+        catch (Exception e) when (e is SocketException or IOException or JsonException or InvalidDataException)
+        { return new(port,Issue:$"Check API on port {port}"); }
+    }
+
+    internal static async Task<ViiperServer> Discover(CancellationToken token,
+        int primary=ViiperServer.GuidedPort,int fallback=ViiperServer.DefaultPort)
+    {
+        var first=await Probe(primary,token);
+        if (first.Supported) return first;
+        var second=await Probe(fallback,token);
+        if (second.Supported || second.Version!=null) return second;
+        return first.Version!=null || first.Issue!=null ? first : second;
     }
 
     static async Task<JsonElement> Request(int port,string command,CancellationToken token)
@@ -252,7 +297,7 @@ sealed class DualSenseBridge : IDisposable
             if (count==buffer.Length) throw new InvalidDataException();
         }
         var result=JsonSerializer.Deserialize<JsonElement>(buffer.AsSpan(0,count));
-        if (result.TryGetProperty("status",out _)) throw new InvalidDataException();
+        if (result.ValueKind!=JsonValueKind.Object || result.TryGetProperty("status",out _)) throw new InvalidDataException();
         return result;
     }
 
@@ -267,12 +312,16 @@ sealed class DualSenseBridge : IDisposable
     {
         uint? bus=null,device=null;
         var token=stop.Token;
-        string failure="Start VIIPER 0.10.1 on local port 43242";
+        string failure=$"Check VIIPER on port {port}";
         try
         {
             var ping=await Request("ping",token);
-            if (!Compatible(ping))
+            Server=ViiperServer.Identify(port,ping);
+            if (!Server.Supported)
+            {
+                failure=Server.Label;
                 throw new InvalidDataException();
+            }
             failure="Virtual pad failed • check USB/IP and VIIPER";
             bus=(await Request("bus/create",token)).GetProperty("busId").GetUInt32();
             int audioPort=AudioPort();

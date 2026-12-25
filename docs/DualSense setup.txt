@@ -5,7 +5,7 @@ uses the game's volume meter on the default playback device for simpler
 pulses. The optional beta uses a separate driver and is unverified on both
 versions of Windows. Check driver compatibility before installation.
 
-Start with Guided setup > Game audio for everyday play. No additional software is needed. For the optional experiment, choose FFXIV DualSense beta. The bridge has been tested with simulated signals. In-game support remains unverified.
+Start with Guided setup > Game audio for everyday play. No additional software is needed. For the optional experiment, choose FFXIV DualSense beta. The bridge passed control and audio connection tests with the three supported servers and simulated signal tests. In-game support remains unverified.
 
 Follow the highlighted action in Guided setup. Green means a check passed. Yellow shows something still needs checking. Red highlights a problem. Choose Fix problems for help with the current step. Close dismisses the guide and keeps Haptic running.
 
@@ -17,20 +17,20 @@ Check your original setup
 
 Optional software
 
-This ZIP contains no drivers or VIIPER server. The virtual controller is visible across Windows and adds audio devices. Only continue if you are comfortable with this and the game's rules. Haptic itself needs no administrator privileges.
+Haptic does not bundle drivers or a VIIPER server. The virtual controller is visible across Windows and adds audio devices. Only continue if you are comfortable with this and the game's rules. Haptic itself needs no administrator privileges.
 
-Use the standalone Windows x64 VIIPER 0.10.1 server and its recommended Windows USB/IP client. The client installs a system driver and may require administrator approval and a restart. Follow the official instructions and leave Windows security protections on.
+Use the standalone Windows x64 VIIPER server (0.10.1, 0.10.2 or 0.10.3) and its recommended Windows USB/IP client. The client installs a system driver and may require administrator approval and a restart. Follow the official instructions and leave Windows security protections on.
 
-https://github.com/Alia5/VIIPER/releases/tag/v0.10.1
-https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/getting-started/installation.md
+https://github.com/Alia5/VIIPER/releases/tag/v0.10.3
+https://github.com/Alia5/VIIPER/blob/v0.10.3/docs/getting-started/installation.md
 https://github.com/vadimgrn/usbip-win2
 
 Use Guided setup
 
 1. Connect the Valve controller. Press Test grips and select I felt both only if you felt the left grip and then the right. If you felt just one, choose Test again or Fix problems.
 2. If USB/IP is missing, choose Open driver page. Under Assets, select the x64 installer. After installation, restart Windows if prompted. Reopen Guided setup and select the beta. If you already use another compatible USB/IP client and have the server running, Try existing driver lets you continue.
-3. If VIIPER is missing, select Get VIIPER. Under Assets choose viiper-windows-amd64.exe for v0.10.1. Choose Start server, select that file and confirm. Haptic checks its SHA-256 against the official Windows x64 release. The server runs separately and stays open when Haptic closes. Exit it from the Windows system tray after playing.
-4. Choose Connect. This switches Active for to Final Fantasy XIV only. The app checks Windows playback automatically and shows what to fix. Launch FFXIV from Steam or use your usual launcher. Return to the guide after moving in the game. Ready to play requires controller input and a rear haptic signal. If Windows hides the rear levels, both channels must register.
+3. Haptic checks local ports 43242 and 3242. If you see a supported version and port, continue to Connect. Otherwise exit any unused VIIPER tray copy. If VIIPER is missing, select Get VIIPER and download viiper-windows-amd64.exe for v0.10.3. Choose Start server, select the official server file (viiper-windows-amd64.exe or viiper.exe) and confirm. Haptic checks its SHA-256 against the official Windows x64 release. The server runs separately and stays open when Haptic closes. Exit it from the Windows system tray after playing.
+4. Choose Connect. This switches Active for to Final Fantasy XIV only. The app checks Windows playback automatically and shows what to fix. Launch FFXIV from Steam or use your usual launcher. Open System Configuration > Gamepad Settings > Device. Choose Wireless Controller or DualSense. Enable DualSense / DUALSHOCK 4 functionality and apply. Return to the guide and click I selected it. This clears earlier signals. Switch back to FFXIV and move or jump. Ready to play requires fresh input and a rear haptic signal. If Windows hides the rear levels, both channels must register.
 
 Manual alternative for an existing installation
 
@@ -42,7 +42,7 @@ Use the server subcommand with these options on the same line. The guided launch
 
 Connect and test
 
-1. Disconnect any real DualSense. Choose Guided setup, FFXIV DualSense beta and follow the prompts until connected. Haptic contacts the local server on port 43242. It leaves the Steam layout, game files and physical controller driver alone.
+1. Disconnect any real DualSense. Choose Guided setup, FFXIV DualSense beta and follow the prompts until connected. Haptic contacts the local server on port 43242 or 3242. It leaves the Steam layout, game files and physical controller driver alone.
 2. Wait for DualSense detected. If Windows USB/IP stays pending, check the server for attachment errors. Keep your usual speakers or headphones and microphone as the Windows defaults. Leave the virtual playback endpoint enabled so the game can send haptics. Haptic discards speaker data and never uses the microphone.
 3. Launch FFXIV. In System Configuration > Gamepad Settings, enable the gamepad and select the new DualSense or Wireless Controller under Device. Enable DualSense / DUALSHOCK 4 functionality and vibration if available. Apply. If you still see only Xbox, restart the game once with the bridge running. Steam may be translating the virtual controller too. Keep Steam Input for the Valve controller. If you cannot expose the Sony device separately, return to audio.
 4. With FFXIV in focus, test movement and buttons somewhere safe. A, B, X and Y map to cross, circle, square and triangle. The bridge copies physical sticks, triggers, shoulders, D-pad and standard buttons. It does not import Steam remaps or forward trackpads, rear buttons, Steam shortcuts or gyro. Steam still handles both pads. Try keyboard and mouse bindings first. Xbox-only bindings may be ignored by the selected virtual device. Verify each pad and the Steam overlay separately. The overlay may leave game input active. Stop if actions repeat or go to the wrong place.
@@ -56,11 +56,11 @@ Choose Configure if Windows offers it. Select Quadraphonic with front left/right
 
 Refresh the check. Quadraphonic means Windows reports four channels with front and rear pairs. Stereo, another four-channel layout or unknown speaker positions need investigation. Windows reports the shared mix format, which can differ from an application's actual stream. Some drivers hide individual controls. A missing balance control alone does not prove that a rear channel is muted.
 
-If Windows shows the pad but FFXIV sees only Xbox
+If Windows shows the pad but FFXIV sees only Xbox, use Only Xbox? in Guided setup
 
 Make sure the virtual controller was connected before FFXIV started. Close DS4Windows or reWASD for the test if you use them. The indicator only checks a few process names. It cannot tell whether a remapper is actually intercepting the controller.
 
-Check Steam > Settings > Controller. If available, let games with native support handle PlayStation controllers directly. Keep Steam Input for the physical Valve controller. Verify the Device field again after restarting FFXIV. If only Xbox appears, temporarily disabling Steam Input in FFXIV's per-game Controller properties is a comparison test. It may break trackpads or controls. Restore the original override afterward. This app never edits these settings.
+Keep the bridge connected while you restart FFXIV. If necessary, temporarily disable the Steam Overlay for FFXIV only and restart the game. Restore the overlay after testing. This is a separate setting from Steam Input. Check Steam > Settings > Controller. If available, let games with native support handle PlayStation controllers directly. Keep Steam Input for the physical Valve controller. Verify the Device field again after restarting FFXIV. If only Xbox appears, temporarily disabling Steam Input in FFXIV's per-game Controller properties is a comparison test. It may break trackpads or controls. Restore the original override afterward. This app never edits these settings.
 
 An active FFXIV audio session means Windows associates the game with this playback device. An idle or missing session can also occur when you switch away. It does not establish the cause. Look for rear activity during play before changing more settings.
 
@@ -70,7 +70,7 @@ Choose Clear signals. Switch back to the game, do one action, then check the res
 
 Read the indicators
 
-DualSense detected means Windows lists a matching controller. It cannot prove FFXIV chose it.
+Detected means Windows lists a matching controller. Haptic cannot read the Device selection in FFXIV. You confirm that setting for the current session. After a game restart, confirm it again.
 Steam Controller input received means Haptic saw a physical report while FFXIV had focus.
 Audio stream means frames arrived, even if silent. Speaker audio means front-channel signal was detected. Those samples are discarded. The Steam Controller does not play DualSense speaker effects.
 Rear left or Rear right means signal above the noise floor arrived on that haptic channel. Haptic converts these channels to independent grip intensities. It cannot identify the source of an individual sample or reproduce the exact waveform.
