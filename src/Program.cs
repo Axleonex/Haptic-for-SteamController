@@ -125,7 +125,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.8";
+        Text="Haptic for SteamController 1.9";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -183,7 +183,7 @@ sealed partial class Dashboard : Form
         LabelAt(tuning,"03   /   RESPONSE",18,16,215,23,9,Blue,true);
         mode=Choices(tuning,251,14,226);
         mode.Items.AddRange(["Selective","Flight","Impacts only","Balanced","Immersive"]);
-        info=LabelAt(tuning,"",18,51,460,26,9.5f,Muted);
+        info=LabelAt(tuning,"",18,47,460,26,9.5f,Muted);
         mode.SelectedIndexChanged+=(_,_)=>{
             if (mode.SelectedIndex<0) return;
             engine.Profile=modes[mode.SelectedIndex];
@@ -195,15 +195,26 @@ sealed partial class Dashboard : Form
                 _=>"Picks up quieter effects, ambience and more music."
             };
         };
-        LabelAt(tuning,"Grip strength",18,88,161,28,10,Ink,true);
-        strengthValue=LabelAt(tuning,"",416,88,63,28,10,Mint,true);
+        LabelAt(tuning,"Grip strength",18,76,161,28,10,Ink,true);
+        strengthValue=LabelAt(tuning,"",416,76,63,28,10,Mint,true);
         strengthValue.TextAlign=ContentAlignment.MiddleRight;
-        strength=new Bar(tuning,169,88,243,28,Mint,0,100,"Grip strength");
-        LabelAt(tuning,"Sensitivity",18,128,159,28,10,Ink,true);
-        sensitivityValue=LabelAt(tuning,"",416,128,63,28,10,Mint,true);
+        strength=new Bar(tuning,169,76,243,28,Mint,0,100,"Grip strength");
+        LabelAt(tuning,"Sensitivity",18,110,159,28,10,Ink,true);
+        sensitivityValue=LabelAt(tuning,"",416,110,63,28,10,Mint,true);
         sensitivityValue.TextAlign=ContentAlignment.MiddleRight;
-        sensitivity=new Bar(tuning,169,128,243,28,Mint,25,300,"Sensitivity");
-        sensitivity.Change=v=>{ engine.Sensitivity=v; sensitivityValue.Text=v+"%"; };
+        sensitivity=new Bar(tuning,169,110,243,28,Mint,25,300,"Sensitivity");
+        sensitivity.Change=v=>{
+            if (showingBridge) engine.Tune.RearGain=v; else engine.Tune.AudioGain=v;
+            sensitivityValue.Text=v+"%";
+        };
+        LabelAt(tuning,"Noise floor",18,144,146,28,10,Ink,true);
+        var floorValue=LabelAt(tuning,"",416,144,63,28,10,Mint,true);
+        floorValue.TextAlign=ContentAlignment.MiddleRight;
+        threshold=new Bar(tuning,169,144,243,28,Mint,0,20,"Noise floor");
+        threshold.Change=v=>{
+            if (showingBridge) engine.Tune.RearFloor=v; else engine.Tune.AudioFloor=v;
+            floorValue.Text=v+"%";
+        };
         LabelAt(tuning,"L",18,177,25,30,10,Muted,true);
         LabelAt(tuning,"R",259,177,25,30,10,Muted,true);
         left=new Bar(tuning,43,187,191,10,Mint);
@@ -212,6 +223,12 @@ sealed partial class Dashboard : Form
             ForeColor=Ink,Cursor=Cursors.Hand };
         clicks.CheckedChanged+=(_,_)=>engine.TriggerClicks=clicks.Checked;
         tuning.Controls.Add(clicks);
+        clean=new CheckBox { Text="Clean signal (rear audio only)",Bounds=clicks.Bounds,ForeColor=Ink,Visible=false };
+        clean.CheckedChanged+=(_,_)=>{
+            engine.Tune.Clean=clean.Checked;
+            if (clean.Checked && engine.Bridge is {} b) b.TriggerTaps=false;
+        };
+        tuning.Controls.Add(clean);
         linked=LabelAt(tuning,"Waiting for game input",18,239,303,25,9,Muted);
         sample=ActionAt(tuning,"Try 4 effects",325,217,152,39,false);
         sample.BackColor=Color.FromArgb(44,59,80);
@@ -228,7 +245,10 @@ sealed partial class Dashboard : Form
         audioCheck.Click+=(_,_)=>CheckAudio();
         bridgeButton=ActionAt(this,"DualSense beta…",340,606,180,43,false);
         bridgeButton.Click+=(_,_)=>ToggleBridge();
-        LabelAt(this,"Minimize to play. Close to stop. No recording.",24,658,346,30,9,Muted);
+        var live=ActionAt(this,"Live tuning",24,656,136,34,false);
+        live.Click+=(_,_)=>OpenTuning();
+        tuningStatus=LabelAt(this,"Minimize to play",164,658,216,30,9,Muted);
+        tuningStatus.TextAlign=ContentAlignment.MiddleCenter;
         var pads=ActionAt(this,"Trackpads",384,656,136,34,false);
         pads.Click+=(_,_)=>OpenTrackpads(this);
         RestoreSettings();
@@ -264,8 +284,11 @@ sealed partial class Dashboard : Form
         {
             var b=engine.Bridge;
             bool connected=b?.Connected==true;
-            triggerHint.Visible=!connected;
-            taps.Visible=reset.Visible=connected;
+            triggerHint.Text=connected ? "Clean signal is on. Trigger taps are disabled." :
+                "Connect the bridge to test optional trigger cues.";
+            triggerHint.Visible=!connected || engine.Tune.Clean;
+            taps.Visible=connected && !engine.Tune.Clean;
+            reset.Visible=connected;
             if (b?.Connected!=true)
             {
                 signals.Text=b?.Status ?? "Choose Final Fantasy XIV only and connect DualSense beta.\r\nRegular audio mode uses the stereo game mix.";
@@ -352,6 +375,7 @@ sealed partial class Dashboard : Form
         if (form.engine.Bridge!=null || !form.scope.Enabled || !form.mode.Enabled)
             throw new Exception("Bridge must start disabled");
         TrackpadWindow.Check(form.engine,log);
+        form.CheckTuning(log);
         log.Add("PASS  bridge is opt-in even with stored preferences");
         using var guide=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
         string steps=guide.ReadToEnd();
@@ -444,7 +468,10 @@ sealed partial class Dashboard : Form
             index<saved.Length && int.TryParse(saved[index],out int n) ? Math.Clamp(n,min,max) : fallback;
         mode.SelectedIndex=migrated ? 0 : Array.IndexOf(modes,Read(0,3,0,4));
         strength.Set(Read(1,40,0,100));
-        sensitivity.Set(Read(2,100,25,300));
+        engine.Tune.AudioGain=Read(2,100,25,300);
+        engine.Tune.Restore(saved.Skip(6));
+        clean.Checked=engine.Tune.Clean;
+        RefreshTuning(false);
         if (saved.Length>3) preferred=saved[3];
         clicks.Checked=saved.Length>4 && saved[4]=="1";
         engine.Rules=ReadRules(saved);
@@ -467,8 +494,8 @@ sealed partial class Dashboard : Form
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
-            string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Sensitivity.ToString(),preferred,clicks.Checked?"1":"0"];
-            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads));
+            string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Tune.AudioGain.ToString(),preferred,clicks.Checked?"1":"0"];
+            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads).Concat(engine.Tune.Lines()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -500,18 +527,25 @@ sealed partial class Dashboard : Form
         }
         var bridge=engine.Bridge;
         bool normal=bridge==null;
-        scope.Enabled=mode.Enabled=clicks.Enabled=sensitivity.Enabled=normal;
+        scope.Enabled=mode.Enabled=clicks.Enabled=normal;
+        if (showingBridge != (bridge!=null)) RefreshTuning(bridge!=null);
         devices.Enabled=normal && found.Count>0;
         bridgeButton.Text=normal ? "DualSense beta…" : "Return to audio";
         bool wantInput=engine.Selected!=null && (!normal || engine.Enabled && (engine.Profile==3 || clicks.Checked));
-        bool inGame=wantInput && InputMonitor.Foreground(engine.GamePid);
+        bool shortcuts=engine.Tune.Shortcuts && engine.Enabled && engine.Selected!=null && !preview;
+        bool focused=(wantInput || shortcuts) && InputMonitor.Foreground(engine.GamePid);
+        keys.Watch(shortcuts && focused ? Handle : 0);
+        tuningStatus.Text=!engine.Tune.Shortcuts ? "Minimize to play" :
+            keys.Conflict!="" ? "Key busy • See Live tuning" : engine.Enabled ? "Ctrl + Shift + F5–F10" : "Shortcuts paused";
+        bool inGame=wantInput && focused;
         monitor.Watch(Handle,(trackpadWindow?.ContainsFocus==true || inGame)?engine.Selected?.Path:null,engine.Hints);
         status.Text=engine.Strength==0 ? "Raise grip strength to feel vibration" : engine.Device;
         if (bridge!=null)
         {
             source.Text=!bridge.Connected ? bridge.Status : Controller.SonyHid ?
                 (bridge.DeviceConfirmed ? "FFXIV device confirmed by player" : "Select Wireless Controller in FFXIV") : "VIIPER linked  •  Waiting for Windows USB/IP";
-            info.Text="This session    •    Haptic audio "+(bridge.SawHaptics?"received":"—")+
+            info.Text=engine.Tune.Clean ? (bridge.SawHaptics ? "Clean signal   •   Rear haptics received" : "Clean signal   •   Waiting for rear haptics") :
+                "This session    •    Haptic audio "+(bridge.SawHaptics?"received":"—")+
                 "    /    Rumble "+(bridge.SawRumble?"received":"—");
             linked.Text=bridge.SawInput ? "Steam Controller input received" :
                 engine.GamePid==0 ? "Waiting for FFXIV" : !inGame ? "Focus FFXIV for controller input" : "Waiting for controller input";
@@ -534,6 +568,11 @@ sealed partial class Dashboard : Form
     }
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg==0x0312 && keys.Index(m.WParam) is >=0 and var index)
+        {
+            Adjust(index,InputMonitor.Foreground(engine.GamePid));
+            return;
+        }
         if (m.Msg==0x00ff && monitor?.Active==true)
         {
             if (trackpadWindow is {ContainsFocus:true} tester)
@@ -589,6 +628,7 @@ sealed partial class Dashboard : Form
             if (interactive) Cursor=Cursors.Hand;
             parent.Controls.Add(this);
         }
+        public void Step(int delta)=>Set(value+delta);
         public void Set(int number)
         {
             number=Math.Clamp(number,min,max);
@@ -635,6 +675,7 @@ sealed partial class Dashboard : Form
     }
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        keys.Watch(0);
         tick.Dispose();
         monitor.Watch(0,null,engine.Hints);
         engine.Dispose();

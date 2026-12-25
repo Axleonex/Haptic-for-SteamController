@@ -87,12 +87,20 @@ Read the indicators
 Detected means Windows lists a matching controller. Haptic cannot read the Device selection in FFXIV. You confirm that setting for the current session. After a game restart, confirm it again.
 Steam Controller input received means Haptic saw a physical report while FFXIV had focus.
 Audio stream means frames arrived, even if silent. Speaker audio means front-channel signal was detected. Those samples are discarded. The Steam Controller does not play DualSense speaker effects.
-Rear left or Rear right means signal above the noise floor arrived on that haptic channel. Haptic converts these channels to independent grip intensities. It cannot identify the source of an individual sample or reproduce the exact waveform.
+Rear left or Rear right means signal arrived on that haptic channel before your noise filter. Haptic converts these channels to independent grip intensities. It cannot identify the source of an individual sample or reproduce the exact waveform.
 If only the front channels light up, check the layout, rear balance and gamepad selection. If neither pair lights up, check the controller playback endpoint and FFXIV session. If rear channels light up but the grips stay quiet, try Test grips, Resume feedback and a higher grip strength.
 Rumble received means an ordinary motor command arrived. Rumble alone does not confirm dedicated haptics.
 A dash means no such signal has arrived since connection or Clear signals. Other software using the virtual device can also send signals. Test grips and Try 4 effects are local tests only.
 
-L2 and R2 show active trigger effect commands. In Check audio, turn on the optional grip cue to feel a short tap when pulling a trigger past halfway while an effect is active. It defaults off each session. It cannot change trigger resistance. Audio mode's generic trigger taps, sensitivity and sound profiles are bypassed. Grip strength still applies. Pause feedback stops automatic grip output and leaves gameplay controls connected.
+L2 and R2 show active trigger effect commands. In Check audio, turn on the optional grip cue to feel a short tap when pulling a trigger past halfway while an effect is active. It defaults off each session. It cannot change trigger resistance. The beta skips Game audio profiles and generic trigger taps. Pause feedback stops automatic grip output and leaves gameplay controls connected.
+
+Tune while playing
+
+Start at 100% sensitivity, 40% grip strength and 0% noise floor. Raise Noise floor one point at a time if the grips buzz between steps. Lower it if soft steps disappear. Sensitivity scales incoming signals. Grip strength caps both grips. The beta remembers separate sensitivity and noise floor settings.
+
+Open Live tuning, enable shortcuts and click Done. With FFXIV focused, hold Ctrl + Shift and tap F5/F6 to lower/raise sensitivity, F7/F8 for grip strength or F9/F10 for noise floor. If Key busy appears, open Live tuning for details. Reset sliders restores the starting values. When using the sliders directly, return to FFXIV to feel changes.
+
+Clean signal (rear audio only) skips ordinary rumble and turns off trigger cues. Expect silence if only rumble or front speaker signals arrive. Check rear activity in Check audio. Uncheck Clean signal to restore fallback rumble. Enable trigger cues again separately if wanted.
 
 Return to your original setup
 

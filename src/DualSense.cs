@@ -224,7 +224,8 @@ sealed class DualSenseBridge : IDisposable
         }
         int frames=data.Length/8;
         // Ignore digital silence with a couple of bits of dither.
-        float Level(long sum)=>sum<=4*frames ? 0 : Math.Min(1,MathF.Sqrt((float)sum/frames)/16384f);
+        // Keep the entire PCM range until gain and the soft knee are applied.
+        float Level(long sum)=>sum<=4*frames ? 0 : MathF.Sqrt((float)sum/frames)/32768f;
         float left=Level(l),right=Level(r);
         if (left>0) flags|=Observed.Left;
         if (right>0) flags|=Observed.Right;
@@ -265,7 +266,7 @@ sealed class DualSenseBridge : IDisposable
         }
     }
 
-    public Signal Feedback(long now)
+    public Signal Feedback(long now,Tuning tune)
     {
         if (!Connected || !focused())
         {
@@ -273,10 +274,9 @@ sealed class DualSenseBridge : IDisposable
             lock (latest) cues.Clear();
             return new();
         }
-        Signal sample=pcm,motor=rumble;
-        Signal result=now-sample.At<32 && sample.Level>0 ? sample :
-            now-motor.At<250 && motor.Level>0 ? motor with { At=now } : new();
-        if (!TriggerTaps) return result;
+        bool clean=tune.Clean;
+        Signal result=tune.Select(pcm,rumble,now,clean);
+        if (clean || !TriggerTaps) return result;
         lock (latest) return cues.Mix(result,now);
     }
 

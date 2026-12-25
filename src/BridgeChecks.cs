@@ -93,16 +93,17 @@ static class BridgeChecks
             seen==(Observed.Frames|Observed.Front),"front channels detected without grip output");
         check(DualSenseBridge.Haptics([0,0,0,0,2,0,255,255],31,out seen).Level==0 && seen==Observed.Frames,
             "silent audio frames and low-level dither cannot indicate haptic activity");
-        check(DualSenseBridge.Haptics([0,0,0,0,0,32,0,0],32,out seen)==new Signal(.5f,0,.5f,32)
+        check(DualSenseBridge.Haptics([0,0,0,0,0,32,0,0],32,out seen)==new Signal(.25f,0,.25f,32)
             && seen==(Observed.Frames|Observed.Left),"isolated rear left maps to left grip");
-        check(DualSenseBridge.Haptics([0,0,0,0,0,0,0,32],33,out seen)==new Signal(0,.5f,.5f,33)
+        check(DualSenseBridge.Haptics([0,0,0,0,0,0,0,32],33,out seen)==new Signal(0,.25f,.25f,33)
             && seen==(Observed.Frames|Observed.Right),"isolated rear right maps to right grip");
         for (int i=0;i<pcm.Length;i+=8)
         {
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+4),-8192);
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+6),-32768);
         }
-        check(DualSenseBridge.Haptics(pcm,40,out seen)==new Signal(.5f,1,1,40),"left/right PCM energy and clipping");
+        check(DualSenseBridge.Haptics(pcm,40,out seen)==new Signal(.25f,1,1,40),"left/right PCM energy up to full scale");
+        CheckTuning(check);
         var cues=new TriggerCues();
         var effects=new byte[37];
         effects[0]=8;
@@ -127,6 +128,58 @@ static class BridgeChecks
         check(DualSenseBridge.Rumble([12,4,0,255,255],41)==null,"ignore trigger and LED commands");
         check(DualSenseBridge.Rumble([0,0,4,255,0],42)==new Signal(0,1,1,42),"improved rumble uses small motor on right");
         Exercise(engine,focus,raw,state,pcm,check).GetAwaiter().GetResult();
+    }
+
+    static void CheckTuning(Action<bool,string> check)
+    {
+        var t=new Tuning();
+        check(!t.Clean && !t.Shortcuts && t.AudioFloor==0 && t.RearFloor==0 && t.RearGain==100,
+            "existing installations keep game tuning and default to automatic source selection");
+        Signal rear=new(.01f,.75f,.75f,100), motor=new(1,.5f,1,100);
+        check(t.Select(rear,motor,101,false) is {Left:.02f,Right:>.9f and <1},"quiet cues preserved beside loud PCM");
+        check(t.Select(rear,motor,132,false).Left==1 && t.Select(rear,motor,132,true)==new Signal(),
+            "clean signal excludes rumble when rear packets expire");
+        check(t.Select(rear,motor,350,false)==new Signal(),"expired fallback is silent");
+        float last=0;
+        bool ordered=true, bounded=true;
+        for (int i=1;i<=32768;i++)
+        {
+            float x=i/32768f;
+            float v=Tuning.Shape(x,1,0,true);
+            ordered &= v>last;
+            bounded &= Tuning.Shape(x,3,0,true)<=1 && Tuning.Shape(x,3,0,false)<=1;
+            last=v;
+        }
+        check(ordered && last==1,"all positive 16-bit levels remain ordered through the soft knee at default gain");
+        check(bounded,"maximum sensitivity cannot exceed the grip strength cap");
+        t.RearFloor=1;
+        t.RearGain=300;
+        check(t.Select(rear,motor,101,false) is {Left:0,Right:1},"gate precedes gain and does not leak fallback on the quiet side");
+        check(t.Select(new(.01f,.01f,.01f,101),motor,101,false) is {Left:0,Right:0},"fully gated rear packet suppresses rumble");
+        t.RearGain=25;
+        check(t.Select(rear,motor,101,true).Right==.375f && t.Select(rear,motor,140,false).Left==.25f,
+            "bridge sensitivity scales both fresh rear and fallback packets");
+        t.Clean=t.Shortcuts=true;
+        t.AudioFloor=4;
+        var saved=new Tuning();
+        saved.Restore(t.Lines());
+        check(saved.Lines().SequenceEqual(t.Lines()),"both noise floors, rear sensitivity, clean and shortcut settings round-trip");
+        saved.Restore(["audioFloor=-2","rearFloor=99","rearGain=600","clean=2","shortcuts=0"]);
+        check(saved.AudioFloor==0 && saved.RearFloor==20 && saved.RearGain==300 && !saved.Clean && !saved.Shortcuts,
+            "invalid settings cannot exceed tuning limits");
+        var d=new Detector {Floor=.05f};
+        d.Peaks(.04f,.04f,3,3);
+        check(d.Left==0 && d.Right==0,"Windows 10 meter noise floor works before sensitivity");
+        d.Peaks(.3f,0,3,3);
+        check(d.Left>d.Right,"meter still responds to a larger hit");
+        short[] data=new short[960];
+        for (int i=0;i<100;i++) data[i*2]=2400;
+        foreach (int profile in new[]{0,1,2,3,4})
+        {
+            d=new Detector {Floor=.05f};
+            d.Feed(data,profile,3);
+            check(d.Left==0 && d.Right==0 && d.Level>0,"quiet PCM gated without hiding meter for profile "+profile);
+        }
     }
 
     // Only an ephemeral loopback simulator. Never connects to the real API or a USB driver.
@@ -253,6 +306,14 @@ static class BridgeChecks
         check(!bridge.SawRumble,"partial feedback packet held until complete");
         await control.WriteAsync(rumble.AsMemory(8),token);
         Expect(()=>bridge.SawRumble && engine.Output is { Left:.4f,Right:0 },"rumble reaches the grip through strength control");
+        engine.Tune.Clean=true;
+        Expect(()=>engine.Output==new Signal(),"switch to clean signal stops active fallback");
+        await control.WriteAsync(rumble,token);
+        await Task.Delay(70,token);
+        check(engine.Output==new Signal() && bridge.SawRumble,"clean mode keeps rumble diagnostics without vibration");
+        engine.Tune.Clean=false;
+        await control.WriteAsync(rumble,token);
+        Expect(()=>engine.Output.Left>0,"restore automatic source selection without reconnecting");
         Expect(()=>engine.Output==new Signal(),"rumble watchdog stops stale output");
         var audio=speakers.GetStream();
         await audio.WriteAsync(pcm.AsMemory(0,5),token);
@@ -268,6 +329,17 @@ static class BridgeChecks
         bridge.ResetIndicators();
         check(bridge.Seen==0 && bridge.SawInput,"clear one action without dropping controller");
         Expect(()=>engine.Output==new Signal(),"expired haptic audio stops both grips");
+        engine.Tune.Clean=true;
+        engine.Tune.RearGain=50;
+        for (int i=0;i<15 && engine.Output.Left==0;i++)
+        {
+            await audio.WriteAsync(pcm,token);
+            await Task.Delay(10,token);
+        }
+        check(engine.Output is {Left:.1f,Right:>.31f and <.33f},"live clean PCM gain change reaches independent grip outputs");
+        engine.Tune.RearGain=100;
+        engine.Tune.Clean=false;
+        Expect(()=>engine.Output==new Signal(),"live tuning still honors stale audio cutoff");
         bridge.ConfirmDevice();
         check(bridge.DeviceConfirmed && !bridge.SawInput && !bridge.SawHaptics,
             "device selection requires fresh in-game evidence");
@@ -284,6 +356,11 @@ static class BridgeChecks
         idle[0]=0x42;
         byte[] pull=(byte[])idle.Clone();
         pull[9]=100;
+        engine.Tune.Clean=true;
+        bridge.Submit(idle,Environment.TickCount64);
+        bridge.Submit(pull,Environment.TickCount64);
+        check(bridge.Feedback(Environment.TickCount64,engine.Tune)==new Signal(),"clean mode excludes optional trigger cues");
+        engine.Tune.Clean=false;
         bridge.Submit(idle,Environment.TickCount64);
         bridge.Submit(pull,Environment.TickCount64);
         Expect(()=>engine.Output is { Left:0,Right:>.17f and <.19f },"native trigger cue follows the grip strength limit");
@@ -298,7 +375,7 @@ static class BridgeChecks
         Expect(()=>engine.Output==new Signal(),"loss of game focus silences bridge");
         bridge.Submit(raw,Environment.TickCount64);
         await Task.Delay(80,token);
-        check(engine.Output==new Signal() && bridge.Feedback(Environment.TickCount64)==new Signal()
+        check(engine.Output==new Signal() && bridge.Feedback(Environment.TickCount64,engine.Tune)==new Signal()
             && bridge.Seen==0,"background feedback and indicators suppressed");
         focus(true);
         engine.Enabled=false;

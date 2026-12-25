@@ -15,9 +15,10 @@ sealed class Detector
         // without inferring frequencies or surface types from a volume reading.
         int age=100;
         float amplitude;
-        public void Peak(float peak,int mode,float gain,Motion motion)
+        public void Peak(float peak,int mode,float gain,Motion motion,float floor)
         {
             Level=float.IsFinite(peak) ? Math.Clamp(peak,0,1) : 0;
+            if (Level<=floor) gain=0;
             float rise=Math.Max(0,Level-Math.Max(1.25f*prior,1.4f*bed))*gain;
             prior=Level;
             bed+=(Level-bed)*(Level>bed ? .12f : .025f);
@@ -46,10 +47,12 @@ sealed class Detector
             bass += low2 * low2;
             full += v * v;
         }
-        public void Finish(int mode, float gain, Motion motion)
+        public void Finish(int mode, float gain, Motion motion,float floor)
         {
             float body = MathF.Sqrt(bass / 480);
             Level = MathF.Sqrt(full / 480);
+            // Keep tracking the sound bed and let existing taps finish naturally.
+            if (Level<=floor) gain=0;
             float center=MathF.Sqrt(mid/480), edge=MathF.Sqrt(treble/480);
             bass=full=mid=treble=0;
             if (mode>=3)
@@ -74,14 +77,15 @@ sealed class Detector
     }
     readonly Channel l = new(), r = new();
     public Motion Movement;
+    public float Floor;
     int samples;
     public float Left => .84f * l.Output + .16f * r.Output;
     public float Right => .84f * r.Output + .16f * l.Output;
     public float Level => Math.Max(l.Level, r.Level);
     public void Peaks(float left,float right,int profile,float sensitivity)
     {
-        l.Peak(left,profile,sensitivity,Movement);
-        r.Peak(right,profile,sensitivity,Movement);
+        l.Peak(left,profile,sensitivity,Movement,Floor);
+        r.Peak(right,profile,sensitivity,Movement,Floor);
     }
     public void Feed(ReadOnlySpan<short> frames, int profile, float sensitivity)
     {
@@ -91,8 +95,8 @@ sealed class Detector
             r.Add(frames[i+1] / 32768f);
             if (++samples != 480) continue;
             samples = 0;
-            l.Finish(profile, sensitivity,Movement);
-            r.Finish(profile, sensitivity,Movement);
+            l.Finish(profile, sensitivity,Movement,Floor);
+            r.Finish(profile, sensitivity,Movement,Floor);
         }
     }
 }
@@ -102,7 +106,8 @@ record Signal(float Left=0, float Right=0, float Level=0, long At=0);
 sealed class Engine : IDisposable
 {
     public volatile bool Enabled = true;
-    public volatile int Profile=3, Strength = 40, Sensitivity = 100, GamePid;
+    public volatile int Profile=3, Strength = 40, GamePid;
+    public readonly Tuning Tune=new();
     public volatile bool TriggerClicks;
     public readonly ControlHints Hints=new();
     public volatile Endpoint? Selected;
@@ -217,7 +222,7 @@ sealed class Engine : IDisposable
                             GamePid=bridgePid=current;
                             next=now+750;
                         }
-                        Input=Enabled ? bridge.Feedback(now) : new();
+                        Input=Enabled ? bridge.Feedback(now,Tune) : new();
                         quit.WaitOne(bridgePid>0 && bridge.Connected ? 10 : 100);
                     }
                     continue;
@@ -254,7 +259,8 @@ sealed class Engine : IDisposable
                         check = now + 1000;
                     }
                     capture.Detector.Movement=Hints.State(now);
-                    if (capture.Pump(Profile, Sensitivity / 100f))
+                    capture.Detector.Floor=Tune.AudioFloor/100f;
+                    if (capture.Pump(Profile, Tune.AudioGain / 100f))
                     {
                         if (Bridge!=null || !ReferenceEquals(rules,Rules) || !Enabled || Selected==null ||
                             (focused && !inFocus(pid))) break;

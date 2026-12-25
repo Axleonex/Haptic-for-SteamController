@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.8.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.9.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.8.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.9.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -21,6 +21,26 @@ To uninstall, open **Settings → Apps**. Choose **Apps & features** on Windows 
 Regular audio mode works without extra drivers. The optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) requires a separate VIIPER server and Windows USB/IP driver. Use **Check audio** to inspect the controller’s playback settings and haptic signals.
 
 ![Haptic for SteamController with the Active for selector, grip controls and effects preview](docs/haptic.png)
+
+## Tune while playing
+
+In v1.9.0, **Sensitivity** works in both Game audio and the FFXIV DualSense beta. Move the sliders at any time. In the beta, switch back to FFXIV to feel the change. To keep the game in focus, open **Live tuning**, check **Enable shortcuts while the game has focus**, click **Done** and minimize Haptic.
+
+Hold **Ctrl + Shift** and tap one key per step.
+
+| Control | Decrease | Increase | What changes |
+| --- | --- | --- | --- |
+| Sensitivity | F5 | F6 | 5 points per tap. Detect quieter sounds in Game audio or adjust incoming signal strength in the beta. |
+| Grip strength | F7 | F8 | 5 points per tap. Limit how strongly both grips vibrate. |
+| Noise floor | F9 | F10 | 1 point per tap. Ignore quieter signals before applying sensitivity. |
+
+Start at **100% sensitivity, 40% grip strength and 0% noise floor**. If the grips buzz between footsteps, raise the floor one step and repeat the same walk. Lower it if soft steps disappear. For weaker vibration across the board, lower grip strength. **Live tuning → Reset sliders** restores these three values. The two modes remember sensitivity and noise floor separately. Grip strength is shared.
+
+Shortcuts start off. They require an active controller, feedback enabled and the selected game in focus. If **Key busy** appears, open **Live tuning** to see which shortcut is taken. Free that combination and return to the game to retry, or leave shortcuts off and use the sliders. Check for conflicts with your game bindings.
+
+**For dedicated FFXIV effects only**, connect the DualSense beta and check **Clean signal (rear audio only)**. This skips ordinary rumble and turns off optional trigger taps. If only rumble or speaker audio arrives, Haptic stays quiet. Open **Check audio** to look for rear activity. Uncheck Clean signal to restore rumble fallback. Re-enable trigger taps separately if wanted. Other software can still vibrate your controller.
+
+The beta keeps soft signals at their original response and gradually reduces the gain for loud signals so more impacts remain distinct at 100% sensitivity. The grips still reproduce intensity, not the exact DualSense waveform. **Test grips** and **Try 4 effects** are manual previews and bypass signal filtering.
 
 ## Guided setup
 
@@ -106,7 +126,7 @@ Open **Trackpads** from the main window or Guided setup. You can test your contr
 | VIIPER running but missing from Guided setup | Check the version and local API port. Haptic tries 43242 first, then 3242. Use **Start server** for a verified local launch. Keep authentication enabled where required. |
 | Windows detects the pad but FFXIV shows Xbox only | Click **Only Xbox?**. Restart FFXIV with the bridge connected. If needed, temporarily turn off the Steam Overlay for FFXIV only, restart and retest. Restore the overlay afterwards. Check for remapping by Steam, DS4Windows or reWASD. Process names are hints. Try [native PlayStation handling](https://store.steampowered.com/news/posts/?enddate=1701367882) for the virtual device while keeping Steam Input on for Valve. Disabling Steam Input for the entire game can disrupt trackpads. |
 | Stream present with only speaker audio | Front effects alone cannot drive the grips. Verify the selected gamepad, check rear balance and try another action. |
-| Rear left or right lights up | Haptic data reached the bridge. Check **Test grips**, pause state and grip strength if you feel nothing. |
+| Rear left or right lights up | Haptic data reached the bridge before filtering. Check **Test grips**, resume feedback, set noise floor to 0% and check grip strength. |
 | L2 or R2 lights up | The game may have configured a trigger effect. The optional checkbox in **Check audio** gives a grip tap on a fresh pull while the effect is active. It defaults off each session. |
 
 Try terrain, mounts, combat, job gauge changes, crafting and gathering separately. Signal indicators retain activity while the game has focus until cleared. They do not identify gameplay events or promise a specific effect for any action.
@@ -135,7 +155,7 @@ Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in c
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.8.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.9.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 
