@@ -8,8 +8,57 @@ namespace HapticForSteamController;
 
 static class BridgeChecks
 {
+    static void Trackpads(Action<bool,string> check)
+    {
+        check(PadPair.Preference([])==PadRoute.Steam &&
+            PadPair.Preference(["trackpads=invalid"])==PadRoute.Steam,
+            "missing and invalid pad preferences default to Steam Input");
+        foreach (PadRoute mode in Enum.GetValues<PadRoute>())
+            check(PadPair.Preference(["1|game.exe","trackpads="+mode])==mode,"save and restore "+mode+" routing");
+        byte[] raw=new byte[64],frame=new byte[33];
+        foreach (byte id in new byte[]{0x42,0x45,0x47})
+        {
+            Array.Clear(raw);
+            raw[0]=id;
+            BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),0x02600001);
+            int offset=id==0x47 ? 20 : 18;
+            if (id==0x47) raw[19]=123;
+            BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset),short.MinValue);
+            BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset+2),short.MaxValue);
+            BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset+6),short.MaxValue);
+            BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset+8),short.MinValue);
+            check(!PadPair.TryRead(raw.AsSpan(0,offset+11),out _),$"reject partial pad report {id:X2}");
+            check(PadPair.TryRead(raw,out var pads) && pads.Left==new PadPoint(true,false,0,0) &&
+                pads.Right==new PadPoint(true,true,959,1079),$"read both touch positions and right click {id:X2}");
+            var mapper=new TouchMapper();
+            DualSenseBridge.Encode(raw,frame);
+            mapper.Apply(pads.Routed(PadRoute.Steam),frame);
+            check(frame[11..21].All(b=>b==0) && frame[6]==0,"Steam sends no contacts or clicks");
+            mapper.Apply(pads.Routed(PadRoute.Split),frame);
+            check(Convert.ToHexString(frame,11,10)=="00000000017F07370401" && frame[6]==2 && frame[4]==32,
+                "two contacts at opposite corners preserve cross and share one click");
+            mapper.Apply(pads.Routed(PadRoute.Left),frame);
+            check(frame[15]==1 && frame[20]==0 && frame[6]==0,"hybrid left drops right touch and click");
+            mapper.Apply(default,frame);
+            mapper.Apply(pads.Routed(PadRoute.Right),frame);
+            check(frame[15]==1 && frame[20]==0 && frame[6]==2 && frame[11]==127 && frame[12]==7,
+                "hybrid right alone uses the primary contact on the right half");
+            mapper.Apply(pads,frame);
+            check(frame[15]==1 && frame[20]==1 && frame[11]==127,"adding a finger keeps the first contact stable");
+            mapper.Apply(default,frame);
+            check(frame[11..21].All(x=>x==0) && frame[6]==0,"lifting both pads clears all touch fields");
+        }
+        Array.Clear(raw);
+        raw[0]=0x42; raw[5]=4;
+        check(PadPair.TryRead(raw,out var press) && press.Left==new PadPoint(true,true,480,540) &&
+            !press.Right.Down,"left physical click alone supplies a centered left contact");
+        raw[0]=0x43;
+        check(!PadPair.TryRead(raw,out _),"battery packets cannot create touches");
+    }
+
     public static void Run(Engine engine,Action<bool> focus,Action<bool,string> check)
     {
+        Trackpads(check);
         QuadAudio.CheckWindows(check);
         check(QuadAudio.Layout(4,0x33,48000).StartsWith("Quadraphonic"),"recognize front and rear stereo pairs");
         check(QuadAudio.Layout(2,3,48000).StartsWith("Stereo") &&
@@ -175,6 +224,27 @@ static class BridgeChecks
         check(frame.SequenceEqual(state),"selected physical input reaches virtual stream");
         await Until(true);
         check(frame.Take(31).All(b=>b==0),"stalled controller releases virtual buttons");
+        var touching=(byte[])raw.Clone();
+        touching[5]=0x06; // Left touch + click.
+        touching[4]|=0x20; // Right touch.
+        bridge.Submit(touching,Environment.TickCount64);
+        await Until(false);
+        check(frame[6]==0 && frame[15]==0 && frame[20]==0,"default bridge does not forward trackpads");
+        engine.Trackpads=PadRoute.Split;
+        bridge.Submit(touching,Environment.TickCount64);
+        do { await control.ReadExactlyAsync(frame,token); } while (frame[15]==0);
+        check(frame[6]==2 && frame[20]==1 && BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(16))==1440,
+            "live bridge sends a click and two independent touch coordinates");
+        engine.Trackpads=PadRoute.Right;
+        bridge.Submit(touching,Environment.TickCount64);
+        do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=0 || frame[15]==0);
+        check(frame[20]==0 && BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(11))==1440,
+            "changing to hybrid clears the left click and sends only the right pad");
+        focus(false);
+        await Until(true);
+        check(frame[11..21].All(x=>x==0) && frame[6]==0,"focus loss releases all trackpad contacts");
+        focus(true);
+        engine.Trackpads=PadRoute.Steam;
         byte[] rumble=new byte[37];
         rumble[0]=1;
         rumble[4]=255;

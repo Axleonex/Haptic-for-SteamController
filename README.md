@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.7.0/Haptic-for-SteamController-1.7.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.7.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.7.0/Haptic-for-SteamController-1.7.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.8.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.7.0/Haptic-for-SteamController-1.7.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.7.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.8.0/Haptic-for-SteamController-1.8.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.8.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -73,9 +73,28 @@ Square Enix documents [DualSense features over USB](https://na.finalfantasyxiv.c
 
 1. Open **Guided setup → FFXIV DualSense beta** and test both grips. The wizard checks for the [USB/IP driver](https://github.com/vadimgrn/usbip-win2/releases/latest) and VIIPER **0.10.1, 0.10.2 or 0.10.3**. If the version and port appear, skip the download. Otherwise, exit any unused server from its tray icon, get the [official Windows x64 server](https://github.com/Alia5/VIIPER/releases/tag/v0.10.3) and use **Start server**. Haptic verifies the file before launching it. The server stays open until you exit it separately.
 2. Click **Connect** before launching FFXIV. Keep Steam Input enabled for the Valve controller and your usual speakers and microphone as Windows defaults. In FFXIV, go to **System Configuration → Gamepad Settings → Device**. Select **Wireless Controller** or **DualSense**, enable **DualSense / DUALSHOCK 4 functionality** and apply. **Gamepad Type** only changes the icons. In Haptic, click **I selected it**, then switch back to FFXIV and walk or jump. Haptic cannot read the selected device in the game. **Ready to play** requires your confirmation, quadraphonic playback and fresh input and haptic signals. If Windows hides the rear controls, both rear channels must register.
-3. Try both trackpads, check for duplicate inputs and compare movement on different surfaces. The app copies standard physical controls while FFXIV has focus. Steam handles trackpads separately. Keyboard and mouse mappings may continue working even when Xbox-only mappings are ignored. Steam can also translate the virtual controller, preventing FFXIV from seeing it.
+3. [Test and assign the trackpads](#trackpad-modes). Steam handles both by default. The bridge sends your chosen controls while FFXIV has focus. Check for duplicate actions and compare movement on different surfaces.
 4. Open **Check audio**. Click **Clear signals**, try one action in FFXIV, then check which signals arrived. The [full DualSense stream](https://github.com/Alia5/VIIPER/blob/v0.10.3/docs/devices/dualsense_full.md) provides separate speaker and haptic channels. The app detects and discards the front speaker samples and translates rear intensity into independent grip vibration. It cannot identify which process sent a sample, reproduce the exact waveform or apply adaptive trigger resistance.
 5. **Pause feedback** leaves controls connected. **Return to audio** ends the session. Select your previous device in FFXIV and stop the dedicated server when finished. The bridge is off on every launch.
+
+### Trackpad modes
+
+Open **Trackpads** from the main window or Guided setup. You can test your controller before starting FFXIV or VIIPER. Game audio mode always leaves both pads with Steam.
+
+| Mode | Left pad | Right pad |
+| --- | --- | --- |
+| **Steam Input** (default) | Steam layout | Steam layout |
+| **Split DualSense Touchpad** | Left half of virtual touchpad | Right half of virtual touchpad |
+| **Hybrid** with left selected | Left half of virtual touchpad | Steam layout |
+| **Hybrid** with right selected | Steam layout | Right half of virtual touchpad |
+
+1. Keep the tester in focus. Slide a finger on each pad. Check that a dot follows each finger and a ring appears on a press. Lift both fingers to see **Idle**. If no dots appear, check your controller or Puck slot and try USB.
+2. Pick a mode and click **Save**. For Hybrid, also choose the pad to send to DualSense. Haptic remembers your choice.
+3. Save a copy of your FFXIV Steam layout. For Split or Hybrid, clear conflicting Steam touch and click bindings on the forwarded pads. A mouse movement or click during a touch, or a running remapper, can trigger a warning. Haptic cannot detect every duplicate or suppress Steam bindings.
+4. Connect the beta, select **Wireless Controller** in FFXIV, then test one press per side and both fingers together. The [virtual DualSense](https://github.com/Alia5/VIIPER/blob/v0.10.3/docs/devices/dualsense.md) has two touch points and one shared click button. FFXIV decides whether a left and right press do different things. The preview shows physical input and your proposed mapping.
+5. To undo, click **Use Steam Input → Save** and restore your original Steam layout.
+
+![Example showing a left touch and a right press in the split touchpad tester](docs/trackpads.png)
 
 ### Checking the four-channel path
 
@@ -116,7 +135,7 @@ Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in c
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.7.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.8.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 

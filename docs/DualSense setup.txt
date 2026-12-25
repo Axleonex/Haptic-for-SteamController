@@ -45,8 +45,22 @@ Connect and test
 1. Disconnect any real DualSense. Choose Guided setup, FFXIV DualSense beta and follow the prompts until connected. Haptic contacts the local server on port 43242 or 3242. It leaves the Steam layout, game files and physical controller driver alone.
 2. Wait for DualSense detected. If Windows USB/IP stays pending, check the server for attachment errors. Keep your usual speakers or headphones and microphone as the Windows defaults. Leave the virtual playback endpoint enabled so the game can send haptics. Haptic discards speaker data and never uses the microphone.
 3. Launch FFXIV. In System Configuration > Gamepad Settings, enable the gamepad and select the new DualSense or Wireless Controller under Device. Enable DualSense / DUALSHOCK 4 functionality and vibration if available. Apply. If you still see only Xbox, restart the game once with the bridge running. Steam may be translating the virtual controller too. Keep Steam Input for the Valve controller. If you cannot expose the Sony device separately, return to audio.
-4. With FFXIV in focus, test movement and buttons somewhere safe. A, B, X and Y map to cross, circle, square and triangle. The bridge copies physical sticks, triggers, shoulders, D-pad and standard buttons. It does not import Steam remaps or forward trackpads, rear buttons, Steam shortcuts or gyro. Steam still handles both pads. Try keyboard and mouse bindings first. Xbox-only bindings may be ignored by the selected virtual device. Verify each pad and the Steam overlay separately. The overlay may leave game input active. Stop if actions repeat or go to the wrong place.
+4. With FFXIV in focus, test movement and buttons somewhere safe. A, B, X and Y map to cross, circle, square and triangle. The bridge copies physical sticks, triggers, shoulders, D-pad and standard buttons. Steam handles both pads by default. Optional touchpad mapping is described below. Haptic does not import Steam remaps or forward rear buttons, Steam shortcuts or gyro.
 5. Click Check audio. The top section is a Windows snapshot. Click Refresh after changing a setting or launching FFXIV. The lower section remembers signals received while FFXIV had focus. The main bars stop moving when you switch away.
+
+Test and assign your two trackpads
+
+1. Save your Steam layout. In Haptic, open Trackpads from the main window or Guided setup. Keep the tester in focus. You can test physical input before running VIIPER or FFXIV.
+2. Touch and slide on each pad. A dot should follow your finger on the matching side. Press to see a ring and the word Pressed. Touch both pads for two dots. Lift both fingers and check that both sides say Idle. If nothing moves, select the correct controller or Puck slot and try USB.
+3. Choose a mode and click Save. Cancel discards changes. Haptic remembers your choice. Game audio mode always leaves both pads with Steam.
+
+   Steam Input (default) keeps both pads in your Steam layout.
+   Split DualSense Touchpad sends the left pad to the left half and the right pad to the right half. Both fingers can touch at once.
+   Hybrid sends just the chosen pad to its matching half. The other pad stays with Steam.
+
+4. For Split or Hybrid, check your FFXIV Steam layout. Clear conflicting touch and click bindings only on pads sent to DualSense. Haptic cannot block Steam bindings. The tester warns about possible overlap from mouse activity or a known remapping app. It cannot inspect every binding or prove a duplicate.
+5. Connect the FFXIV DualSense beta and choose Wireless Controller in FFXIV as described above. With FFXIV in focus, try one press on each side, then both trackpads and the Steam overlay. Check for duplicate actions. Both sides use one DualSense click button. The game decides whether touch position changes the action. The tester verifies the physical reports, not game support.
+6. To undo, select Use Steam Input, click Save and restore your original Steam layout. Pause feedback keeps controls active. Return to audio disconnects the virtual controller.
 
 Check the four channels
 

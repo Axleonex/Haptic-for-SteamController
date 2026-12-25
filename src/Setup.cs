@@ -148,7 +148,7 @@ static class SetupGuide
             if (!s.Server.Supported) return new(SetupAction.Start,s.Server.Version!=null?"Update the VIIPER server":"Start the local server",
                 "Use VIIPER 0.10.1, 0.10.2 or 0.10.3. Exit the old tray copy first. Choose Start server and select viiper-windows-amd64.exe or viiper.exe.","Start server",server);
             return new(SetupAction.Connect,"Connect a virtual DualSense",
-                (s.Driver!=true?"Driver unconfirmed. Check USB/IP first. ":"")+"Connect adds a controller and audio device across Windows for this session. Leave Steam in charge of the two trackpads.","Connect",driver+" "+server);
+                (s.Driver!=true?"Driver unconfirmed. Check USB/IP first. ":"")+"Connect adds a controller and audio device across Windows for this session. Open Trackpads to test or change pad controls.","Connect",driver+" "+server);
         }
         if (!s.Sony) return new(SetupAction.Wait,"Waiting for Windows USB/IP","Waiting for Windows to attach the controller. If stuck, check USB/IP and use Start server in Haptic to enable automatic attachment.","Check again",driver+" "+server);
         if (s.Playback==null) return new(SetupAction.Wait,"Checking controller audio…","Reading the speaker layout and volume without changing your settings.","",sound);
@@ -169,7 +169,7 @@ static class SetupGuide
         if (!quad || !game) return new(SetupAction.Wait,"Try a step or landing",
             !s.Input?"Switch to FFXIV and move with the controller. Come back here after testing both trackpads.":!quad?
             "Windows hides rear levels. Try movement and combat until both rear channels register.":"Controller input arrived. Walk or jump in FFXIV to check for dedicated vibration signals.","Check again",routing+" "+sound);
-        return new(SetupAction.Done,"Ready to play","You confirmed the game device. Haptic received input and haptic audio while FFXIV had focus. Test both trackpads and check for double inputs before playing.","Finish",routing);
+        return new(SetupAction.Done,"Ready to play","You confirmed the game device. Input and haptic audio arrived with FFXIV in focus. Open Trackpads to test both sides, then check for double inputs in the game.","Finish",routing);
     }
 }
 
@@ -204,6 +204,8 @@ sealed partial class Dashboard
         beta=beta with {Input=true,Game=true,Left=true,Right=true,Playback=new("Quadraphonic",PlaybackState.Quad)};
         Save("select",beta);
         Save("verified",beta with {DeviceConfirmed=true});
+        using var pads=new TrackpadWindow(engine,true);
+        pads.Preview(Path.Combine(folder,"trackpads.png"));
     }
     SetupWindow? wizard;
     void OpenSetup(bool beta)
@@ -254,7 +256,9 @@ sealed partial class Dashboard
             StartPosition=FormStartPosition.CenterScreen;
             MaximizeBox=false;
             ClientSize=new(560,620);
-            LabelAt(this,"Guided setup",24,12,340,44,18,Ink,true);
+            LabelAt(this,"Guided setup",24,12,246,44,18,Ink,true);
+            var pads=ActionAt(this,"Trackpads",292,16,132,36,false);
+            pads.Click+=(_,_)=>owner.OpenTrackpads(this);
             var close=ActionAt(this,"Close",436,16,100,36,false);
             close.Click+=(_,_)=>Close();
             CancelButton=close;

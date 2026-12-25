@@ -125,7 +125,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.7";
+        Text="Haptic for SteamController 1.8";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -228,7 +228,9 @@ sealed partial class Dashboard : Form
         audioCheck.Click+=(_,_)=>CheckAudio();
         bridgeButton=ActionAt(this,"DualSense beta…",340,606,180,43,false);
         bridgeButton.Click+=(_,_)=>ToggleBridge();
-        LabelAt(this,"Minimize to keep playing. Close to stop.    •    No recording",24,658,496,23,9,Muted);
+        LabelAt(this,"Minimize to play. Close to stop. No recording.",24,658,346,30,9,Muted);
+        var pads=ActionAt(this,"Trackpads",384,656,136,34,false);
+        pads.Click+=(_,_)=>OpenTrackpads(this);
         RestoreSettings();
         tick.Tick+=(_,_)=>UpdateState();
         if (!preview || offline!=null) tick.Start();
@@ -349,6 +351,7 @@ sealed partial class Dashboard : Form
         log.Add("PASS  minimized dashboard still processes simulated controller discovery");
         if (form.engine.Bridge!=null || !form.scope.Enabled || !form.mode.Enabled)
             throw new Exception("Bridge must start disabled");
+        TrackpadWindow.Check(form.engine,log);
         log.Add("PASS  bridge is opt-in even with stored preferences");
         using var guide=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
         string steps=guide.ReadToEnd();
@@ -445,6 +448,7 @@ sealed partial class Dashboard : Form
         if (saved.Length>3) preferred=saved[3];
         clicks.Checked=saved.Length>4 && saved[4]=="1";
         engine.Rules=ReadRules(saved);
+        engine.Trackpads=PadPair.Preference(saved.Skip(6));
         scope.SelectedIndex=(int)engine.Rules.Scope;
     }
     internal static GameRules ReadRules(string[] settings)
@@ -464,7 +468,7 @@ sealed partial class Dashboard : Form
         {
             Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
             string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Sensitivity.ToString(),preferred,clicks.Checked?"1":"0"];
-            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)));
+            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -501,7 +505,7 @@ sealed partial class Dashboard : Form
         bridgeButton.Text=normal ? "DualSense beta…" : "Return to audio";
         bool wantInput=engine.Selected!=null && (!normal || engine.Enabled && (engine.Profile==3 || clicks.Checked));
         bool inGame=wantInput && InputMonitor.Foreground(engine.GamePid);
-        monitor.Watch(Handle,inGame?engine.Selected?.Path:null,engine.Hints);
+        monitor.Watch(Handle,(trackpadWindow?.ContainsFocus==true || inGame)?engine.Selected?.Path:null,engine.Hints);
         status.Text=engine.Strength==0 ? "Raise grip strength to feel vibration" : engine.Device;
         if (bridge!=null)
         {
@@ -530,7 +534,12 @@ sealed partial class Dashboard : Form
     }
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg==0x00ff && monitor?.Active==true) monitor.Read(m.LParam,engine.Hints,engine.Bridge);
+        if (m.Msg==0x00ff && monitor?.Active==true)
+        {
+            if (trackpadWindow is {ContainsFocus:true} tester)
+                monitor.Read(m.LParam,engine.Hints,null,tester.Receive);
+            else monitor.Read(m.LParam,engine.Hints,engine.Bridge);
+        }
         base.WndProc(ref m);
     }
     Panel Card(int y,int height)

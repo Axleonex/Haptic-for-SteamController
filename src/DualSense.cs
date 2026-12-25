@@ -77,6 +77,19 @@ sealed class DualSenseBridge : IDisposable
     readonly CancellationTokenSource stop=new();
     readonly Task session;
     readonly byte[] latest=new byte[InputSize];
+    TouchMapper mapper;
+    PadRoute padRoute;
+    public PadRoute PadRoute
+    {
+        set
+        {
+            lock (latest)
+            {
+                padRoute=value;
+                mapper.Apply(default,latest);
+            }
+        }
+    }
     readonly SemaphoreSlim changed=new(0,1);
     long lastInput;
     volatile Signal pcm=new(), rumble=new();
@@ -113,7 +126,7 @@ sealed class DualSenseBridge : IDisposable
         BinaryPrimitives.WriteInt16LittleEndian(state[31..],-8192); // stationary Z
     }
 
-    // Physical Triton layout. Steam retains the trackpads, rear buttons and overlay.
+    // Standard controls. Submit adds any opted-in trackpad contacts separately.
     internal static bool Encode(ReadOnlySpan<byte> raw,Span<byte> state)
     {
         Neutral(state);
@@ -148,6 +161,11 @@ sealed class DualSenseBridge : IDisposable
         if (!Encode(raw,state)) return;
         lock (latest)
         {
+            if (padRoute!=PadRoute.Steam)
+            {
+                PadPair.TryRead(raw,out var pads);
+                mapper.Apply(pads.Routed(padRoute),state);
+            }
             bool update=now-lastInput>=120 || !state.SequenceEqual(latest);
             state.CopyTo(latest);
             if (TriggerTaps) cues.Pull(state[9],state[10],now);
@@ -170,6 +188,7 @@ sealed class DualSenseBridge : IDisposable
                     if (!active || Environment.TickCount64-lastInput>=120)
                     {
                         Neutral(latest);
+                        mapper=default;
                         lastInput=0;
                     }
                     latest.CopyTo(frame,0);

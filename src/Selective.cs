@@ -144,7 +144,7 @@ sealed class InputMonitor
         var reg=new Registration { Page=0xff00,Usage=1,Flags=target==null?1u:0x100u,Window=target==null?0:hwnd };
         path=RegisterRawInputDevices(ref reg,1,(uint)Marshal.SizeOf<Registration>()) ? target : null;
     }
-    public void Read(nint handle,ControlHints hints,DualSenseBridge? bridge)
+    public void Read(nint handle,ControlHints hints,DualSenseBridge? bridge,Action<PadPair,long>? preview=null)
     {
         // win-x64 RAWINPUTHEADER = 24 bytes, followed by RAWHID size and count.
         uint size=(uint)data.Length;
@@ -165,7 +165,11 @@ sealed class InputMonitor
         for (int i=0;i<count;i++)
         {
             var packet=data.AsSpan(32+i*bytes,bytes);
-            if (bridge!=null) bridge.Submit(packet,now);
+            if (preview!=null)
+            {
+                if (PadPair.TryRead(packet,out var pads)) preview(pads,now);
+            }
+            else if (bridge!=null) bridge.Submit(packet,now);
             else hints.Read(packet,now);
         }
     }

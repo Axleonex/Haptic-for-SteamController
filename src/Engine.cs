@@ -126,6 +126,12 @@ sealed class Engine : IDisposable
     readonly GameSelection games=new();
     public volatile GameRules Rules=GameRules.Default;
     public volatile DualSenseBridge? Bridge;
+    PadRoute trackpads;
+    public PadRoute Trackpads
+    {
+        get=>trackpads;
+        set { trackpads=value; if (Bridge is {} active) active.PadRoute=value; }
+    }
     volatile int bridgePid;
     public volatile string LastGame="";
     readonly Func<List<Endpoint>> discover;
@@ -158,7 +164,7 @@ sealed class Engine : IDisposable
         }
         else if (Rules.Scope==GameScope.Ffxiv)
             Bridge=new DualSenseBridge(()=>Selected!=null && Rules.Scope==GameScope.Ffxiv &&
-                bridgePid>0 && inFocus(bridgePid),port);
+                bridgePid>0 && inFocus(bridgePid),port) { PadRoute=trackpads };
     }
     public void CancelTest()
     {
