@@ -8,6 +8,34 @@ namespace HapticForSteamController;
 // audio playback, a virtual driver, or any output to physical devices.
 static class Checks
 {
+    internal static void Compatibility(Action<bool,string> check)
+    {
+        static IAudioFeed Fail(int pid)=>throw new NotSupportedException();
+        using var legacy=GameAudio.Open(1,19045,Fail);
+        check(legacy is QuadAudio.GameMeter,"Windows 10 uses the game meter when loopback is unavailable");
+        using var full=GameAudio.Open(1,19045,_=>new Feed());
+        check(full is Feed,"Windows 10 prefers full process loopback");
+        bool threw=false;
+        try { using var win11=GameAudio.Open(1,22000,Fail); }
+        catch (NotSupportedException) { threw=true; }
+        check(threw,"Windows 11 keeps normal process audio retry behavior");
+        check(!QuadAudio.GameMeter.Owns(1,42,42) && !QuadAudio.GameMeter.Owns(0,43,42) &&
+            !QuadAudio.GameMeter.Owns(0,0,0) && QuadAudio.GameMeter.Owns(0,42,42),
+            "only a single matching game process can supply peaks");
+        for (int mode=0;mode<5;mode++)
+        {
+            var d=new Detector();
+            d.Peaks(.4f,0,mode,1);
+            check(d.Left>d.Right*3 && d.Left<=1,$"meter profile {mode} left impact");
+            for (int i=0;i<35;i++) d.Peaks(.4f,0,mode,1);
+            if (mode is 0 or 3 or 4) check(d.Left==0,$"meter profile {mode} ignores steady sound");
+            d.Peaks(0,.5f,mode,1);
+            check(d.Right>d.Left*3 && d.Right<=1,$"meter profile {mode} right impact");
+            for (int i=0;i<30;i++) d.Peaks(0,0,mode,1);
+            check(d.Right==0 && d.Left==0,$"meter profile {mode} silence");
+        }
+        QuadAudio.CheckMeter(check);
+    }
     sealed class Feed : IAudioFeed
     {
         public Detector Detector { get; }=new();

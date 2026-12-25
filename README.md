@@ -2,19 +2,21 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.6.0/Haptic-for-SteamController-1.6.0-Setup-x64.exe)
 
-**Windows 11 x64 · v1.5.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.6.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.6.0/Haptic-for-SteamController-1.6.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.5.0/Haptic-for-SteamController-1.5.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.5.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.6.0/Haptic-for-SteamController-1.6.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.6.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
+**Windows 10** requires version 22H2 (build 19045) on a 64-bit PC. Press **Win + R**, enter **winver** and check the version. Use the same installer as Windows 11. If you see **Game volume • simplified feedback**, Haptic is using the game's volume meter. Set the game to your default Windows playback device. Pulses follow volume changes and have less detail. This mode works without an extra driver.
+
 Both downloads are unsigned test builds and include the .NET runtime. If Windows blocks the download or launch, leave security protections on and report the warning. For portable use, extract the ZIP and run **Haptic for SteamController.exe** directly.
 
-To uninstall, open **Windows Settings → Apps → Installed apps** and search for **Haptic for SteamController**. Your preferences stay on this PC.
+To uninstall, open **Settings → Apps**. Choose **Apps & features** on Windows 10 or **Installed apps** on Windows 11. Select **Haptic for SteamController → Uninstall**. Your preferences stay on this PC.
 
 Regular audio mode works without extra drivers. The optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) requires a separate VIIPER server and Windows USB/IP driver. Use **Check audio** to inspect the controller’s playback settings and haptic signals.
 
@@ -107,11 +109,13 @@ While the game has focus and Windows supplies the selected controller's reports,
 
 ## How it works
 
-The app uses [Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for the selected game process and its children. It processes 10 ms windows in memory and writes [Triton rumble reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c) through a shared HID handle. A shared Raw Input subscription uses [Steam Controller axes](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/steam/controller_structs.h) only when needed. It never opens a microphone, saves audio or controller reports, or falls back to desktop-wide capture. The selected mode and manual executable paths are saved locally in %LOCALAPPDATA%\Haptic for SteamController\preferences.txt. Earlier RiftPulse tuning settings are imported on first launch.
+Haptic first tries [Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for the selected game process and its children. On Windows 10, if Windows cannot open that stream, Haptic looks for an active [audio session owned by the game](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid) on the default playback device. It skips sessions shared by different processes. A game that plays audio through a separate helper process may have no feedback in this mode.
+
+Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in compatibility mode. It writes [Triton rumble reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c) through a shared HID handle. A shared Raw Input subscription uses [Steam Controller axes](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/steam/controller_structs.h) only when needed. It never opens a microphone, saves audio or controller reports, or falls back to desktop-wide capture. The selected mode and manual executable paths are saved locally in %LOCALAPPDATA%\Haptic for SteamController\preferences.txt. Earlier RiftPulse tuning settings are imported on first launch.
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.5.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.6.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 
@@ -123,4 +127,4 @@ dotnet publish src -c Release -o app -warnaserror
 Get-Content .\src\obj\check.txt
 ~~~
 
-The check captures the silent test process, then passes simulated game audio through the background workers. Windows writes the controller reports to a local test pipe. A loopback simulator exercises the bridge protocol without starting VIIPER or attaching any USB devices. The check covers game filtering, focus changes, minimized operation, disconnection, retry, game restart and stopping during feedback. No commands go to a physical controller. The actual feel and compatibility with Steam Input still require **Test grips** and an in-game check.
+The check tests a silent playback session, simulates Windows 10 audio activation failure and passes simulated game audio through the background workers. It also tests full process capture when available. The Windows 10 fallback was exercised on Windows 11. Testing on a Windows 10 PC is still pending. Windows writes the controller reports to a local test pipe. A loopback simulator exercises the bridge protocol without starting VIIPER or attaching any USB devices. The check covers game filtering, focus changes, minimized operation, disconnection, retry, game restart and stopping during feedback. No commands go to a physical controller. The actual feel and compatibility with Steam Input still require **Test grips** and an in-game check.

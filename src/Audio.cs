@@ -6,6 +6,7 @@ namespace HapticForSteamController;
 interface IAudioFeed : IDisposable
 {
     Detector Detector { get; }
+    string? Status => null;
     bool Pump(int profile,float sensitivity);
 }
 
@@ -17,6 +18,21 @@ sealed class GameAudio : IAudioFeed
     readonly short[] pcm = new short[48000 * 2];
     public int Frames { get; private set; }
     public Detector Detector { get; } = new();
+
+    public static IAudioFeed Open(int pid) =>
+        Open(pid,Environment.OSVersion.Version.Build,id=>new GameAudio(id));
+
+    internal static IAudioFeed Open(int pid,int build,Func<int,IAudioFeed> start)
+    {
+        if (pid<=0) throw new ArgumentOutOfRangeException(nameof(pid));
+        try { return start(pid); }
+        catch (Exception e) when (build is >=19045 and <22000 &&
+            e is COMException or TimeoutException or ArgumentException or NotSupportedException
+                or FileNotFoundException or InvalidCastException)
+        {
+            return new QuadAudio.GameMeter(pid);
+        }
+    }
 
     public GameAudio(int pid)
     {

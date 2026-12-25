@@ -7,8 +7,8 @@ namespace HapticForSteamController;
 enum PlaybackState { Missing, Disabled, Unknown, WrongLayout, Muted, RearSilent, LevelsUnknown, Quad }
 record Playback(string Text,PlaybackState State=PlaybackState.Missing);
 
-// On-demand, read-only Windows playback diagnostics. Never select by friendly
-// name or change the user's default device, speaker layout or channel levels.
+// Read-only Windows playback diagnostics and per-game meter compatibility.
+// Never select by friendly name or change the user's default device or levels.
 static class QuadAudio
 {
     [StructLayout(LayoutKind.Sequential)]
@@ -86,7 +86,97 @@ static class QuadAudio
     {
         void GetState(out int state); void GetName(); void SetName(); void GetIcon(); void SetIcon();
         void GetGroup(); void SetGroup(); void Register(); void Unregister();
-        void GetIdentifier(); void GetInstanceIdentifier(); void GetProcessId(out uint pid);
+        void GetIdentifier(); void GetInstanceIdentifier();
+        [PreserveSig] int GetProcessId(out uint pid);
+    }
+
+    [ComImport,Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMeter
+    {
+        void GetPeakValue(out float level);
+        void GetMeteringChannelCount(out int count);
+        void GetChannels(int count,[Out,MarshalAs(UnmanagedType.LPArray,SizeParamIndex=0)] float[] peaks);
+    }
+
+    // Query the session, never the endpoint's meter (which includes other apps).
+    internal sealed class GameMeter(int pid) : IAudioFeed
+    {
+        IMeter? meter;
+        float[] levels=[];
+        long nextScan;
+        public Detector Detector { get; }=new();
+        public string Status => meter==null ? "Waiting for game on default audio output" : "Game volume • simplified feedback";
+        internal bool Connected => meter!=null;
+        internal static bool Owns(int result,uint owner,int target) =>
+            result==0 && target>0 && owner==target; // S_OK only, reject shared sessions
+        bool Active(ISession session)
+        {
+            int result=session.GetProcessId(out uint owner);
+            if (!Owns(result,owner,pid)) return false;
+            session.GetState(out int state);
+            return state==1;
+        }
+        void Find(IManager manager)
+        {
+            manager.GetSessionEnumerator(out var sessions);
+            try
+            {
+                sessions.GetCount(out int count);
+                for (int i=0;i<count;i++)
+                {
+                    sessions.GetSession(i,out var raw);
+                    try
+                    {
+                        if (!Active((ISession)raw) || raw is not IMeter found) continue;
+                        found.GetMeteringChannelCount(out int channels);
+                        levels=channels is >=2 and <=32 ? new float[channels] : [];
+                        meter=found;
+                        return;
+                    }
+                    finally { if (!ReferenceEquals(raw,meter)) Marshal.ReleaseComObject(raw); }
+                }
+            }
+            finally { Marshal.ReleaseComObject(sessions); }
+        }
+        void Connect()
+        {
+            var devices=Devices();
+            try
+            {
+                devices.GetDefaultAudioEndpoint(0,1,out var device);
+                try { Use<IManager>(device,m=>{Find(m); return "";}); }
+                finally { Marshal.ReleaseComObject(device); }
+            }
+            finally { Marshal.ReleaseComObject(devices); }
+        }
+        public bool Pump(int profile,float sensitivity)
+        {
+            Thread.Sleep(meter==null ? 40 : 10);
+            long now=Environment.TickCount64;
+            if (now>=nextScan)
+            {
+                if (meter!=null && !Active((ISession)meter)) Dispose();
+                if (meter==null) Connect();
+                nextScan=now+800;
+            }
+            if (meter==null) return false;
+            if (levels.Length>0)
+            {
+                meter.GetChannels(levels.Length,levels);
+                Detector.Peaks(levels[0],levels[1],profile,sensitivity);
+            }
+            else
+            {
+                meter.GetPeakValue(out float peak);
+                Detector.Peaks(peak,peak,profile,sensitivity);
+            }
+            return true;
+        }
+        public void Dispose()
+        {
+            if (meter!=null) Marshal.ReleaseComObject(meter);
+            meter=null;
+        }
     }
 
     static string Use<T>(IDevice device,Func<T,string> read) where T:class
@@ -95,6 +185,39 @@ static class QuadAudio
         device.Activate(ref iid,23,0,out var instance);
         try { return read((T)instance); }
         finally { Marshal.ReleaseComObject(instance); }
+    }
+
+    // Create a silent render session for this process, without writing samples.
+    internal static void CheckMeter(Action<bool,string> check)
+    {
+        var devices=Devices();
+        try
+        {
+            devices.GetDefaultAudioEndpoint(0,1,out var device);
+            try
+            {
+                Use<GameAudio.IClient>(device,c=>
+                {
+                    var fmt=new GameAudio.WaveFormat {Tag=1,Channels=2,Rate=48000,Bytes=192000,Align=4,Bits=16};
+                    Marshal.ThrowExceptionForHR(c.Initialize(0,0x80000000,1000000,0,ref fmt,0));
+                    Marshal.ThrowExceptionForHR(c.Start());
+                    try
+                    {
+                        using var other=new GameMeter(int.MaxValue);
+                        check(!other.Pump(3,1) && !other.Connected,"game meter ignores unrelated live sessions");
+                        using var own=new GameMeter(Environment.ProcessId);
+                        check(SpinWait.SpinUntil(()=>own.Pump(3,1),2500) && own.Connected,
+                            "game meter reads the current process's Windows playback session");
+                        check(own.Detector.Level<.0001f && own.Detector.Left==0 && own.Detector.Right==0,
+                            "silent playback session produces no grip movement");
+                    }
+                    finally { c.Stop(); }
+                    return "";
+                });
+            }
+            finally { Marshal.ReleaseComObject(device); }
+        }
+        finally { Marshal.ReleaseComObject(devices); }
     }
 
     internal static string Layout(int channels,uint mask,int rate)
@@ -150,8 +273,7 @@ static class QuadAudio
                 try
                 {
                     var session=(ISession)raw;
-                    session.GetProcessId(out uint owner);
-                    if (owner!=pid) continue;
+                    if (session.GetProcessId(out uint owner)!=0 || owner!=pid) continue;
                     session.GetState(out int state);
                     if (state==1) return "FFXIV session active on this device";
                     if (state==0) idle=true;

@@ -11,6 +11,29 @@ sealed class Detector
         float dc, low1, low2, bass, full, bed, prior, lowerMid, mid, treble;
         readonly Selective selective=new();
         public float Level, Output;
+        // Session meters supply peaks only. Shape changes in level into taps
+        // without inferring frequencies or surface types from a volume reading.
+        int age=100;
+        float amplitude;
+        public void Peak(float peak,int mode,float gain,Motion motion)
+        {
+            Level=float.IsFinite(peak) ? Math.Clamp(peak,0,1) : 0;
+            float rise=Math.Max(0,Level-Math.Max(1.25f*prior,1.4f*bed))*gain;
+            prior=Level;
+            bed+=(Level-bed)*(Level>bed ? .12f : .025f);
+            float threshold=mode switch {
+                4=>.12f, 3 when motion==Motion.Moving=>.009f,
+                3 when motion==Motion.Still=>.04f, _=>.02f };
+            if (rise>threshold && age>=(mode==4 ? 26 : 12))
+            {
+                age=0;
+                amplitude=Math.Min(1,.24f+MathF.Sqrt(rise)*1.6f);
+            }
+            float sustain=mode switch { 1=>.18f, 2=>.44f, _=>0 };
+            Output=Math.Max(amplitude*Feel.Sample(mode==4 ? Texture.Heavy : Texture.Sharp,age),
+                Math.Min(1,sustain*gain*Level));
+            if (age<100) age++;
+        }
         public void Add(float v)
         {
             dc += .0033f * (v - dc);
@@ -55,6 +78,11 @@ sealed class Detector
     public float Left => .84f * l.Output + .16f * r.Output;
     public float Right => .84f * r.Output + .16f * l.Output;
     public float Level => Math.Max(l.Level, r.Level);
+    public void Peaks(float left,float right,int profile,float sensitivity)
+    {
+        l.Peak(left,profile,sensitivity,Movement);
+        r.Peak(right,profile,sensitivity,Movement);
+    }
     public void Feed(ReadOnlySpan<short> frames, int profile, float sensitivity)
     {
         for (int i=0; i<frames.Length; i+=2)
@@ -102,7 +130,7 @@ sealed class Engine : IDisposable
     public volatile string LastGame="";
     readonly Func<List<Endpoint>> discover;
     readonly Func<int,IAudioFeed> listen;
-    public Engine() : this(e=>new Controller(e), null, Controller.Scan, pid=>new GameAudio(pid)) {}
+    public Engine() : this(e=>new Controller(e), null, Controller.Scan, GameAudio.Open) {}
     internal Engine(Func<Endpoint,Controller> open, Func<int>? findGame,
         Func<List<Endpoint>> discover, Func<int,IAudioFeed> listen, Func<int,bool>? inFocus=null)
     {
@@ -228,8 +256,8 @@ sealed class Engine : IDisposable
                     }
                     if (now>=nextDisplay)
                     {
-                        Game = now - Input.At < 120 && Input.Level > .0001f
-                            ? "Listening • "+name : "Waiting for sound • "+name;
+                        Game = capture.Status ?? (now - Input.At < 120 && Input.Level > .0001f
+                            ? "Listening • "+name : "Waiting for sound • "+name);
                         nextDisplay=now+200;
                     }
                 }

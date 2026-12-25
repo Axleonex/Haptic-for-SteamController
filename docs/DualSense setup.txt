@@ -1,4 +1,9 @@
-FFXIV   /   DualSense beta   /   Windows 11 x64
+FFXIV   /   DualSense beta   /   Windows 10 22H2 and Windows 11 x64
+
+Game audio on Windows 10 first tries full game sound. If unavailable, it
+uses the game's volume meter on the default playback device for simpler
+pulses. The optional beta uses a separate driver and is unverified on both
+versions of Windows. Check driver compatibility before installation.
 
 Start with Guided setup > Game audio for everyday play. No additional software is needed. For the optional experiment, choose FFXIV DualSense beta. The bridge has been tested with simulated signals. In-game support remains unverified.
 

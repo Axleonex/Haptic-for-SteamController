@@ -22,7 +22,7 @@ DisableReadyPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.22000
+MinVersion=10.0.19045
 AppMutex=Local\RiftPulse.FFXIV
 SetupMutex=Local\Axleonex.HapticForSteamController.Setup
 CloseApplications=no
@@ -36,7 +36,7 @@ SolidCompression=yes
 
 [Messages]
 WizardSelectTasks=Install {#ProductName}
-SelectTasksDesc=Version {#AppVersion} for Windows x64
+SelectTasksDesc=Version {#AppVersion} for Windows 10 (22H2) and Windows 11 x64
 SelectTasksLabel2=Install for your Windows account and add a Start menu shortcut. Game audio needs no extra drivers. Choose your shortcut options and click Install.
 FinishedHeadingLabel=You're ready to set up your controller
 FinishedLabel=Open Steam and connect your controller. In Haptic, choose Guided setup, then Game audio to test both grips.

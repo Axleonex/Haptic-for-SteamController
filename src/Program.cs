@@ -77,11 +77,18 @@ static class Program
             if (mode==0) Assert(d.Left==0 && d.Right==0,"steady background suppression");
         }
         lines.Add($"Steam Controller interfaces found: {Controller.Scan().Count}. Game PID: {Engine.GameId()}");
-        using var audio = new GameAudio(Environment.ProcessId);
-        var clock = Stopwatch.StartNew();
-        while (clock.ElapsedMilliseconds < 600) audio.Pump(0,1);
-        lines.Add($"Process loopback started for self. Frames: {audio.Frames} RMS: {audio.Detector.Level} Drive: {audio.Detector.Left}");
-        Assert(audio.Frames > 0 && audio.Detector.Level < .0001f && audio.Detector.Left == 0 && audio.Detector.Right == 0, "live loopback silence below PCM noise floor and zero motor drive");
+        Checks.Compatibility(Assert);
+        using (var feed=GameAudio.Open(Environment.ProcessId))
+        {
+            if (feed is GameAudio audio)
+            {
+                var clock = Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < 600) audio.Pump(0,1);
+                lines.Add($"Process loopback started for self. Frames: {audio.Frames} RMS: {audio.Detector.Level} Drive: {audio.Detector.Left}");
+                Assert(audio.Frames > 0 && audio.Detector.Level < .0001f && audio.Detector.Left == 0 && audio.Detector.Right == 0, "live loopback silence below PCM noise floor and zero motor drive");
+            }
+            else lines.Add("Windows 10 compatibility mode selected. Session meter tested above.");
+        }
         Checks.ExerciseEngine(Assert);
     }
 }
@@ -118,7 +125,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.5";
+        Text="Haptic for SteamController 1.6";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
