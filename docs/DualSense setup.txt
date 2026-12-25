@@ -1,6 +1,6 @@
 FFXIV   /   DualSense beta   /   Windows 11 x64
 
-Use this optional experiment to test whether FFXIV sends its own effects to a virtual USB DualSense. So far it has only passed simulated tests. You can keep using normal audio mode without any extra software.
+Use this optional experiment to test whether FFXIV sends its own effects to a virtual USB DualSense. The bridge has been tested with simulated signals. In-game support remains unverified. Regular audio mode needs no extra software.
 
 Check your original setup
 
@@ -30,17 +30,39 @@ Connect and test
 2. Wait for DualSense detected. If Windows USB/IP stays pending, check the server for attachment errors. Keep your usual speakers or headphones and microphone as the Windows defaults. Leave the virtual playback endpoint enabled so the game can send haptics. Haptic discards speaker data and never uses the microphone.
 3. Launch FFXIV. In System Configuration > Gamepad Settings, enable the gamepad and select the new DualSense or Wireless Controller under Device. Enable DualSense / DUALSHOCK 4 functionality and vibration if available. Apply. If you still see only Xbox, restart the game once with the bridge running. Steam may be translating the virtual controller too. Keep Steam Input for the Valve controller. If you cannot expose the Sony device separately, return to audio.
 4. With FFXIV in focus, test movement and buttons somewhere safe. A, B, X and Y map to cross, circle, square and triangle. The bridge copies physical sticks, triggers, shoulders, D-pad and standard buttons. It does not import Steam remaps or forward trackpads, rear buttons, Steam shortcuts or gyro. Steam still handles both pads. Try keyboard and mouse bindings first. Xbox-only bindings may be ignored by the selected virtual device. Verify each pad and the Steam overlay separately. The overlay may leave game input active. Stop if actions repeat or go to the wrong place.
-5. Walk on grass and wood, then try a jump, landing and flight. Return to Haptic to check the session indicators. The bars stop when you switch away from FFXIV.
+5. Click Check audio. The top section is a Windows snapshot. Click Refresh after changing a setting or launching FFXIV. The lower section remembers signals received while FFXIV had focus. The main bars stop moving when you switch away.
+
+Check the four channels
+
+Open Check audio > Windows Sound > Playback. Select the virtual controller, never your headset or main speakers. If missing, right-click the list and show disabled devices. Enable the controller playback device if disabled. Leave your usual audio defaults alone.
+
+Choose Configure if Windows offers it. Select Quadraphonic with front left/right and rear left/right. Under Properties > Levels, check mute and Balance if offered. Both rear channels should be above zero. Start with moderate volume. There is no need to maximize levels. Avoid spatial processing or speaker fill on this endpoint.
+
+Refresh the check. Quadraphonic means Windows reports four channels with front and rear pairs. Stereo, another four-channel layout or unknown speaker positions need investigation. Windows reports the shared mix format, which can differ from an application's actual stream. Some drivers hide individual controls. A missing balance control alone does not prove that a rear channel is muted.
+
+If Windows shows the pad but FFXIV sees only Xbox
+
+Make sure the virtual controller was connected before FFXIV started. Close DS4Windows or reWASD for the test if you use them. The indicator only checks a few process names. It cannot tell whether a remapper is actually intercepting the controller.
+
+Check Steam > Settings > Controller. If available, let games with native support handle PlayStation controllers directly. Keep Steam Input for the physical Valve controller. Verify the Device field again after restarting FFXIV. If only Xbox appears, temporarily disabling Steam Input in FFXIV's per-game Controller properties is a comparison test. It may break trackpads or controls. Restore the original override afterward. This app never edits these settings.
+
+An active FFXIV audio session means Windows associates the game with this playback device. An idle or missing session can also occur when you switch away. It does not establish the cause. Look for rear activity during play before changing more settings.
+
+Test one action at a time
+
+Choose Clear signals. Switch back to the game, do one action, then check the results. Try walking on grass, wood and metal, mounting, flying and landing. Repeat for a combat action, a job gauge change, crafting and gathering. Check an aiming quest separately. Effects vary. The app cannot name a surface or action from these signals.
 
 Read the indicators
 
 DualSense detected means Windows lists a matching controller. It cannot prove FFXIV chose it.
 Steam Controller input received means Haptic saw a physical report while FFXIV had focus.
-Haptic audio received means nonzero samples arrived on a dedicated haptic channel while FFXIV had focus. Haptic converts this to grip intensity. It cannot identify the sending process or reproduce the exact waveform.
+Audio stream means frames arrived, even if silent. Speaker audio means front-channel signal was detected. Those samples are discarded. The Steam Controller does not play DualSense speaker effects.
+Rear left or Rear right means signal above the noise floor arrived on that haptic channel. Haptic converts these channels to independent grip intensities. It cannot identify the source of an individual sample or reproduce the exact waveform.
+If only the front channels light up, check the layout, rear balance and gamepad selection. If neither pair lights up, check the controller playback endpoint and FFXIV session. If rear channels light up but the grips stay quiet, try Test grips, Resume feedback and a higher grip strength.
 Rumble received means an ordinary motor command arrived. Rumble alone does not confirm dedicated haptics.
-A dash means no such signal has arrived this session. Other software using the virtual device can also send signals. Test grips and Try 4 effects are local tests only.
+A dash means no such signal has arrived since connection or Clear signals. Other software using the virtual device can also send signals. Test grips and Try 4 effects are local tests only.
 
-Grip strength still applies. Audio profiles, sensitivity and trigger taps are bypassed. The triggers cannot change resistance. Pause feedback stops automatic grip output and leaves gameplay controls connected. Minimize Haptic while playing.
+L2 and R2 show active trigger effect commands. In Check audio, turn on the optional grip cue to feel a short tap when pulling a trigger past halfway while an effect is active. It defaults off each session. It cannot change trigger resistance. Audio mode's generic trigger taps, sensitivity and sound profiles are bypassed. Grip strength still applies. Pause feedback stops automatic grip output and leaves gameplay controls connected.
 
 Return to your original setup
 

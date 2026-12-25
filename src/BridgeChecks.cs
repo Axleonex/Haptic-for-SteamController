@@ -10,6 +10,11 @@ static class BridgeChecks
 {
     public static void Run(Engine engine,Action<bool> focus,Action<bool,string> check)
     {
+        QuadAudio.CheckWindows(check);
+        check(QuadAudio.Layout(4,0x33,48000).StartsWith("Quadraphonic"),"recognize front and rear stereo pairs");
+        check(QuadAudio.Layout(2,3,48000).StartsWith("Stereo") &&
+            !QuadAudio.Layout(4,0xf,48000).StartsWith("Quadraphonic") &&
+            !QuadAudio.Layout(4,0,48000).StartsWith("Quadraphonic"),"reject stereo and ambiguous four-channel layouts");
         byte[] raw=new byte[64],state=new byte[33];
         raw[0]=0x42;
         BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),0x82905); // A, X, up-right, L1 and rear R5
@@ -35,13 +40,41 @@ static class BridgeChecks
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i),32767);
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+2),-32768);
         }
-        check(DualSenseBridge.Haptics(pcm,30)==new Signal(At:30),"speaker channels alone stay silent");
+        check(DualSenseBridge.Haptics(pcm,30,out var seen)==new Signal(At:30) &&
+            seen==(Observed.Frames|Observed.Front),"front channels detected without grip output");
+        check(DualSenseBridge.Haptics([0,0,0,0,2,0,255,255],31,out seen).Level==0 && seen==Observed.Frames,
+            "silent audio frames and low-level dither cannot indicate haptic activity");
+        check(DualSenseBridge.Haptics([0,0,0,0,0,32,0,0],32,out seen)==new Signal(.5f,0,.5f,32)
+            && seen==(Observed.Frames|Observed.Left),"isolated rear left maps to left grip");
+        check(DualSenseBridge.Haptics([0,0,0,0,0,0,0,32],33,out seen)==new Signal(0,.5f,.5f,33)
+            && seen==(Observed.Frames|Observed.Right),"isolated rear right maps to right grip");
         for (int i=0;i<pcm.Length;i+=8)
         {
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+4),-8192);
             BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(i+6),-32768);
         }
-        check(DualSenseBridge.Haptics(pcm,40)==new Signal(.5f,1,1,40),"left/right PCM energy and clipping");
+        check(DualSenseBridge.Haptics(pcm,40,out seen)==new Signal(.5f,1,1,40),"left/right PCM energy and clipping");
+        var cues=new TriggerCues();
+        var effects=new byte[37];
+        effects[0]=8;
+        effects[20]=0x21;
+        effects[9]=0x25;
+        check(cues.Configure(effects)==Observed.L2,"ignore trigger effects without an update flag");
+        cues.Pull(255,0,1000);
+        check(cues.Mix(new(),1001).Left==0,"already held trigger stays silent");
+        cues.Pull(0,0,1010);
+        cues.Pull(240,240,1020);
+        check(cues.Mix(new(),1025) is {Left:.45f,Right:0},"only a configured trigger gives a grip cue");
+        cues.Pull(240,240,1080);
+        check(cues.Mix(new(),1080)==new Signal(),"held trigger does not repeat");
+        effects[0]=12;
+        effects[20]=5;
+        check(cues.Configure(effects)==Observed.R2,"disable L2 and enable R2 independently");
+        cues.Pull(0,0,1090);
+        cues.Pull(220,220,1100);
+        check(cues.Mix(new(),1105) is {Left:0,Right:.45f},"R2 effect maps to right grip");
+        cues.Clear();
+        check(cues.Mix(new(),1106)==new Signal(),"focus reset clears trigger state");
         check(DualSenseBridge.Rumble([12,4,0,255,255],41)==null,"ignore trigger and LED commands");
         check(DualSenseBridge.Rumble([0,0,4,255,0],42)==new Signal(0,1,1,42),"improved rumble uses small motor on right");
         Exercise(engine,focus,raw,state,pcm,check).GetAwaiter().GetResult();
@@ -131,19 +164,42 @@ static class BridgeChecks
             if (engine.Output.Right>0) break;
         }
         Expect(()=>bridge.SawHaptics && engine.Output is { Left:.2f,Right:.4f },"fragmented PCM reaches independent grips");
+        check(bridge.Seen==(Observed.Frames|Observed.Front|Observed.Left|Observed.Right|Observed.Rumble),
+            "diagnostics retain independent streams after feedback");
+        bridge.ResetIndicators();
+        check(bridge.Seen==0 && bridge.SawInput,"clear one action without dropping controller");
         Expect(()=>engine.Output==new Signal(),"expired haptic audio stops both grips");
+        byte[] effect=new byte[37];
+        effect[0]=4;
+        effect[9]=0x25;
+        await control.WriteAsync(effect,token);
+        Expect(()=>bridge.Seen==Observed.R2 && engine.Output==new Signal() && !bridge.TriggerTaps,
+            "R2 command detected without synthetic feedback by default");
+        bridge.TriggerTaps=true;
+        byte[] idle=new byte[64];
+        idle[0]=0x42;
+        byte[] pull=(byte[])idle.Clone();
+        pull[9]=100;
+        bridge.Submit(idle,Environment.TickCount64);
+        bridge.Submit(pull,Environment.TickCount64);
+        Expect(()=>engine.Output is { Left:0,Right:>.17f and <.19f },"native trigger cue follows the grip strength limit");
+        Expect(()=>engine.Output==new Signal(),"native trigger tap ends automatically");
+        bridge.TriggerTaps=false;
         await control.WriteAsync(rumble,token);
         Expect(()=>engine.Output.Left>0,"resume with a new motor command");
         focus(false);
+        bridge.ResetIndicators();
         await control.WriteAsync(rumble,token);
+        await audio.WriteAsync(pcm,token);
         Expect(()=>engine.Output==new Signal(),"loss of game focus silences bridge");
         bridge.Submit(raw,Environment.TickCount64);
         await Task.Delay(80,token);
-        check(engine.Output==new Signal() && bridge.Feedback(Environment.TickCount64)==new Signal(),"background feedback suppressed");
+        check(engine.Output==new Signal() && bridge.Feedback(Environment.TickCount64)==new Signal()
+            && bridge.Seen==0,"background feedback and indicators suppressed");
         focus(true);
         engine.Enabled=false;
         bridge.Submit(raw,Environment.TickCount64);
-        await Until(false);
+        do { await control.ReadExactlyAsync(frame,token); } while (!frame.SequenceEqual(state));
         check(frame.SequenceEqual(state) && engine.Output==new Signal(),"pause preserves gamepad controls");
         speakers.Close();
         check(await Reply("{}")=="bus/7/remove 5","stream failure removes only the session device");

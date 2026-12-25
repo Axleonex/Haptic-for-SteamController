@@ -88,7 +88,7 @@ sealed class GameAudio : IAudioFeed
         [FieldOffset(16)] public nint Pointer;
     }
     [StructLayout(LayoutKind.Sequential, Pack=2)]
-    struct WaveFormat { public ushort Tag, Channels; public int Rate, Bytes; public ushort Align, Bits, Extra; }
+    internal struct WaveFormat { public ushort Tag, Channels; public int Rate, Bytes; public ushort Align, Bits, Extra; }
 
     [DllImport("Mmdevapi.dll", CharSet=CharSet.Unicode, ExactSpelling=true)]
     static extern int ActivateAudioInterfaceAsync(string device, ref Guid iid, ref Blob args,
@@ -108,11 +108,11 @@ sealed class GameAudio : IAudioFeed
         [PreserveSig] int GetActivateResult(out int hr, [MarshalAs(UnmanagedType.IUnknown)] out object obj);
     }
     [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2")]
-    interface IClient
+    internal interface IClient
     {
         [PreserveSig] int Initialize(int mode, uint flags, long duration, long period, ref WaveFormat fmt, nint session);
         void GetBufferSize(); void GetStreamLatency(); void GetCurrentPadding(); void IsFormatSupported();
-        void GetMixFormat(); void GetDevicePeriod();
+        void GetMixFormat(out nint format); void GetDevicePeriod();
         [PreserveSig] int Start();
         [PreserveSig] int Stop();
         void Reset();

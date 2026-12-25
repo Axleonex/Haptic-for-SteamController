@@ -4,7 +4,7 @@ Turn PC game audio into PlayStation-style haptic feedback in the grips of the tw
 
 **[Windows x64 downloads](https://github.com/Axleonex/Haptic-for-SteamController/releases)** · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues) · [Build from source](#rebuild-and-check)
 
-This branch contains **v1.3.0** with an optional [FFXIV DualSense beta](docs/DualSense%20setup.txt). The published **v1.2.0** download supports regular audio mode. Use the **win-x64.zip** asset for your version. Extract all files, close any previous version, then run **Haptic for SteamController.exe**. The unsigned portable build includes the .NET runtime. The GitHub source archives contain code only.
+This branch contains **v1.4.0** with an optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) and **Check audio** diagnostics. The published **v1.2.0** download supports regular audio mode. Use the **win-x64.zip** asset for your version. Extract all files, close any previous version, then run **Haptic for SteamController.exe**. The unsigned portable build includes the .NET runtime. The GitHub source archives contain code only.
 
 ![Haptic for SteamController with the Active for selector, grip controls and effects preview](docs/haptic.png)
 
@@ -52,8 +52,22 @@ Square Enix documents [DualSense features over USB](https://na.finalfantasyxiv.c
 1. Read the [setup and rollback guide](docs/DualSense%20setup.txt). The beta requires a separately running [VIIPER 0.10.1 server](https://github.com/Alia5/VIIPER/releases/tag/v0.10.1) and a [Windows USB/IP driver](https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/getting-started/installation.md). The app installs neither.
 2. Choose **Final Fantasy XIV only → DualSense beta → Connect**. Keep Steam Input enabled for the Valve controller. Select the new controller under **Device** in FFXIV and enable **DualSense / DUALSHOCK 4 functionality**. Keep your usual speakers and microphone as Windows defaults.
 3. Try both trackpads, check for duplicate inputs and compare movement on different surfaces. The app copies standard physical controls while FFXIV has focus. Steam handles trackpads separately. Keyboard and mouse mappings may continue working even when Xbox-only mappings are ignored. Steam can also translate the virtual controller, preventing FFXIV from seeing it.
-4. Check **Haptic audio** and **Rumble** after playing. They independently indicate which signals reached the virtual device during the session. The [full DualSense stream](https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/devices/dualsense_full.md) provides dedicated haptic channels. The app discards the speaker channels and translates haptic intensity into left and right grip vibration. It cannot identify which process sent a signal, reproduce the exact waveform or apply adaptive trigger resistance.
+4. Open **Check audio**. Click **Clear signals**, try one action in FFXIV, then check which signals arrived. The [full DualSense stream](https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/devices/dualsense_full.md) provides separate speaker and haptic channels. The app detects and discards the front speaker samples and translates rear intensity into independent grip vibration. It cannot identify which process sent a sample, reproduce the exact waveform or apply adaptive trigger resistance.
 5. **Pause feedback** leaves controls connected. **Return to audio** ends the session. Select your previous device in FFXIV and stop the dedicated server when finished. The bridge is off on every launch.
+
+### Checking the four-channel path
+
+**Check audio → Refresh** reads the [Windows shared mix format](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-getmixformat), mute state, available rear levels and [FFXIV session](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid) on the playback device matched to the controller. It never changes Windows volume, speaker settings or Steam preferences. An inactive session after switching windows is inconclusive.
+
+| Observation | What to try |
+| --- | --- |
+| Playback disabled or stereo | Choose **Windows Sound**. Enable the virtual controller playback device. Choose **Configure → Quadraphonic** if offered. Check both rear levels under **Properties → Levels → Balance** if available. Keep your usual speakers as the default. |
+| Windows detects the pad but FFXIV shows Xbox only | Check for remapping by Steam, DS4Windows or reWASD. Process names are hints. Try [native PlayStation handling](https://store.steampowered.com/news/posts/?enddate=1701367882) for the virtual device while keeping Steam Input on for Valve. Disabling Steam Input for the entire game can disrupt trackpads. |
+| Stream present with only speaker audio | Front effects alone cannot drive the grips. Verify the selected gamepad, check rear balance and try another action. |
+| Rear left or right lights up | Haptic data reached the bridge. Check **Test grips**, pause state and grip strength if you feel nothing. |
+| L2 or R2 lights up | The game may have configured a trigger effect. The optional checkbox in **Check audio** gives a grip tap on a fresh pull while the effect is active. It defaults off each session. |
+
+Try terrain, mounts, combat, job gauge changes, crafting and gathering separately. Signal indicators retain activity while the game has focus until cleared. They do not identify gameplay events or promise a specific effect for any action.
 
 ## Selective feedback
 

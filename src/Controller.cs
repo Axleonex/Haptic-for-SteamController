@@ -40,8 +40,9 @@ sealed class Controller : IDisposable
         }
     }
 
-    public static volatile bool SonyHid;
-    public static List<Endpoint> Scan()
+    public static bool SonyHid=>SonyPaths.Length>0;
+    public static volatile string[] SonyPaths=[];
+    internal static string[] HidPaths()
     {
         HidD_GetHidGuid(out var guid);
         if (CM_Get_Device_Interface_List_SizeW(out int length, ref guid, 0, 0) != 0)
@@ -49,19 +50,22 @@ sealed class Controller : IDisposable
         char[] list = new char[length];
         if (CM_Get_Device_Interface_ListW(ref guid, 0, list, length, 0) != 0)
             throw new IOException("Device list changed");
+        return new string(list).Split('\0',StringSplitOptions.RemoveEmptyEntries);
+    }
+    public static List<Endpoint> Scan()
+    {
         var result = new List<Endpoint>();
-        bool sony=false;
-        foreach (string path in new string(list).Split('\0', StringSplitOptions.RemoveEmptyEntries)
-                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        List<string> sony=[];
+        foreach (string path in HidPaths().OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
         {
-            if (path.Contains("vid_054c&pid_0ce6",StringComparison.OrdinalIgnoreCase)) sony=true;
+            if (path.Contains("vid_054c&pid_0ce6",StringComparison.OrdinalIgnoreCase)) sony.Add(path);
             if (!path.Contains("28de", StringComparison.OrdinalIgnoreCase)) continue;
             using var h = Open(path, 0, 3, 0, 3, 0, 0);
             if (h.IsInvalid || Inspect(h, path) is not { } ep) continue;
             int slot = result.Count(x => x.Label.StartsWith(ep.Label, StringComparison.Ordinal)) + 1;
             result.Add(ep with { Label = $"{ep.Label}   /   {slot}" });
         }
-        SonyHid=sony;
+        SonyPaths=sony.ToArray();
         return result.OrderBy(x => x.Label.StartsWith("USB") ? 0 : 1).ToList();
     }
 

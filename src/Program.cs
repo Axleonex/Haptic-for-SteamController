@@ -32,6 +32,7 @@ static class Program
         using var mutex = new Mutex(true, @"Local\RiftPulse.FFXIV", out bool first);
         if (!first) { MessageBox.Show("Haptic for SteamController or RiftPulse is already running. Check your taskbar.", "Haptic for SteamController"); return 0; }
         if (args is ["--preview", var path]) { using var preview = new Dashboard(true); preview.SavePreview(path); return 0; }
+        if (args is ["--preview-audio", var file]) { using var demo=new Dashboard(true); demo.CheckAudio(file); return 0; }
         Application.Run(new Dashboard());
         return 0;
     }
@@ -115,7 +116,7 @@ sealed class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.3";
+        Text="Haptic for SteamController 1.4";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -220,7 +221,9 @@ sealed class Dashboard : Form
             engine.Enabled=!engine.Enabled;
             pause.Text=engine.Enabled ? "Pause feedback" : "Resume feedback";
         };
-        bridgeButton=ActionAt(this,"DualSense beta…",334,606,186,43,false);
+        var audioCheck=ActionAt(this,"Check audio",202,606,128,43,false);
+        audioCheck.Click+=(_,_)=>CheckAudio();
+        bridgeButton=ActionAt(this,"DualSense beta…",340,606,180,43,false);
         bridgeButton.Click+=(_,_)=>ToggleBridge();
         LabelAt(this,"Minimize to keep playing. Close to stop.    •    No recording",24,658,496,23,9,Muted);
         RestoreSettings();
@@ -228,6 +231,90 @@ sealed class Dashboard : Form
         if (!preview || offline!=null) tick.Start();
         ResumeLayout();
     }
+    internal void CheckAudio(string? previewFile=null)
+    {
+        using var dialog=new Form { Text="FFXIV  /  DualSense diagnostics",BackColor=Bg,ForeColor=Ink,Font=Font,
+            ClientSize=new(556,575),StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false };
+        LabelAt(dialog,"Controller audio",20,10,345,44,17,Ink,true);
+        var refresh=ActionAt(dialog,"Refresh",410,14,122,38,false);
+        LabelAt(dialog,"01   /   WINDOWS PLAYBACK",23,63,500,22,9,Blue,true);
+        var playback=LabelAt(dialog,"",23,89,510,78,10,Ink);
+        var mapper=LabelAt(dialog,"",23,171,510,26,9.5f,Muted);
+        LabelAt(dialog,"02   /   SIGNALS WHILE FFXIV HAS FOCUS",23,214,490,22,9,Blue,true);
+        var signals=LabelAt(dialog,"",23,242,510,76,10,Mint);
+        var taps=new CheckBox { Text="Tap the matching grip on a game-enabled trigger pull",
+            ForeColor=Ink, Bounds=new(23,327,510,30),Checked=engine.Bridge?.TriggerTaps==true };
+        dialog.Controls.Add(taps);
+        var triggerHint=LabelAt(dialog,"Connect the bridge to test optional trigger cues.",23,327,510,30,9.5f,Muted);
+        taps.CheckedChanged+=(_,_)=>{ if (engine.Bridge is {} b) b.TriggerTaps=taps.Checked; };
+        LabelAt(dialog,"Keep your normal speakers as default. Enable the controller playback device. Choose Quadraphonic if offered and check rear balance. Let FFXIV see the Sony device directly. Keep Steam Input for the Valve controller.",23,365,506,100,9.5f,Muted);
+        var reset=ActionAt(dialog,"Clear signals",23,479,155,39,false);
+        var sound=ActionAt(dialog,"Windows Sound",189,479,178,39,false);
+        var done=ActionAt(dialog,"Done",378,479,154,39,true);
+        var note=LabelAt(dialog,"Clear signals, try one action in FFXIV, then check here again.",23,526,510,30,9,Muted);
+        done.DialogResult=DialogResult.OK;
+        dialog.CancelButton=done;
+        void ShowSignals()
+        {
+            var b=engine.Bridge;
+            bool connected=b?.Connected==true;
+            triggerHint.Visible=!connected;
+            taps.Visible=reset.Visible=connected;
+            if (b?.Connected!=true)
+            {
+                signals.Text=b?.Status ?? "Choose Final Fantasy XIV only and connect DualSense beta.\r\nRegular audio mode uses the stereo game mix.";
+                return;
+            }
+            var seen=b.Seen;
+            string Mark(Observed flag)=>(seen&flag)!=0 ? "yes" : "—";
+            signals.Text=$"Audio stream   {Mark(Observed.Frames)}      Speaker audio   {Mark(Observed.Front)}\r\n"+
+                $"Rear left   {Mark(Observed.Left)}      Rear right   {Mark(Observed.Right)}      Rumble   {Mark(Observed.Rumble)}\r\n"+
+                $"Trigger effects      L2   {Mark(Observed.L2)}      R2   {Mark(Observed.R2)}";
+        }
+        async void Scan(object? sender,EventArgs e)
+        {
+            refresh.Enabled=false;
+            playback.Text="Checking controller playback…";
+            int pid=engine.GamePid;
+            if (engine.Rules.Scope!=GameScope.Ffxiv) pid=0;
+            try
+            {
+                var result=await Task.Run(()=>(QuadAudio.Scan(pid),QuadAudio.Remappers()));
+                if (dialog.IsDisposed) return;
+                playback.Text=result.Item1;
+                mapper.Text=result.Item2;
+            }
+            catch (Exception) { if (!dialog.IsDisposed) playback.Text="Check devices in Windows Sound."; }
+            finally { if (!dialog.IsDisposed) refresh.Enabled=true; }
+        }
+        sound.Click+=(_,_)=>{
+            try { Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"control.exe"),
+                "mmsys.cpl,,0") { UseShellExecute=false }); }
+            catch (Exception) { note.Text="Open Sound in Windows Control Panel and select Playback."; }
+        };
+        reset.Click+=(_,_)=>{ engine.Bridge?.ResetIndicators(); ShowSignals(); };
+        using var ticker=new System.Windows.Forms.Timer { Interval=250 };
+        ticker.Tick+=(_,_)=>ShowSignals();
+        refresh.Click+=Scan;
+        ShowSignals();
+        if (previewFile!=null)
+        {
+            playback.Text=QuadAudio.Scan(0);
+            mapper.Text=QuadAudio.Remappers();
+            dialog.Show();
+            using var image=new Bitmap(dialog.Width,dialog.Height);
+            dialog.DrawToBitmap(image,new(0,0,image.Width,image.Height));
+            image.Save(previewFile,System.Drawing.Imaging.ImageFormat.Png);
+            dialog.Close();
+            engine.Dispose();
+            return;
+        }
+        dialog.Shown+=Scan;
+        ticker.Start();
+        dialog.ShowDialog(this);
+    }
+
     void ToggleBridge()
     {
         if (engine.Bridge==null)
@@ -243,7 +330,7 @@ sealed class Dashboard : Form
             LabelAt(dialog,"Try FFXIV’s own feedback",20,12,500,39,16,Ink,true);
             LabelAt(dialog,"This experiment needs VIIPER 0.10.1 and a Windows USB/IP driver. Read the setup steps first. This app installs neither.",22,52,495,62,10,Mint);
             LabelAt(dialog,"Connecting adds a system-wide virtual controller and audio device for this session. Steam keeps both trackpads. The virtual pad copies the physical sticks, triggers and standard buttons.",22,118,495,78,10,Ink);
-            LabelAt(dialog,"Select the new device in FFXIV and enable DualSense functionality. If controls double up, choose Return to audio.",22,199,495,60,10,Ink);
+            LabelAt(dialog,"Select the new device in FFXIV. Enable DualSense functionality and use Check audio to verify the rear channels.",22,199,495,60,10,Ink);
             var hint=LabelAt(dialog,"",22,257,497,32,9.5f,Muted);
             var guideButton=ActionAt(dialog,"Setup steps",22,304,148,40,false);
             var cancel=ActionAt(dialog,"Cancel",252,304,112,40,false);

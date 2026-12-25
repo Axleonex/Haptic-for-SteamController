@@ -6,6 +6,41 @@ using System.Text.Json;
 
 namespace HapticForSteamController;
 
+[Flags]
+enum Observed { Frames=1, Front=2, Left=4, Right=8, L2=16, R2=32, Rumble=64 }
+
+// Only a fresh pull with an active effect can generate a short grip cue.
+// A trigger configuration packet by itself must never drive a motor.
+sealed class TriggerCues
+{
+    volatile bool left,right;
+    bool heldL,heldR;
+    long untilL,untilR,last;
+    internal Observed Configure(ReadOnlySpan<byte> packet)
+    {
+        static bool Active(byte mode)=>mode is 1 or 2 or 6 or 0x11 or 0x12 or 0x21 or 0x22 or 0x23 or 0x25 or 0x26 or 0x27;
+        Observed flags=0;
+        if ((packet[0]&8)!=0 && (left=Active(packet[20]))) flags|=Observed.L2;
+        if ((packet[0]&4)!=0 && (right=Active(packet[9]))) flags|=Observed.R2;
+        return flags;
+    }
+    internal void Pull(byte lt,byte rt,long now)
+    {
+        if (last==0 || now-last>120) { heldL=lt>=55; heldR=rt>=55; }
+        if (lt<55) heldL=false;
+        if (rt<55) heldR=false;
+        if (lt>=135 && !heldL) { heldL=true; if (left) untilL=now+52; }
+        if (rt>=135 && !heldR) { heldR=true; if (right) untilR=now+52; }
+        last=now;
+    }
+    internal void Clear() { left=right=false; untilL=untilR=last=0; }
+    internal Signal Mix(Signal input,long now)
+    {
+        float l=left && now<untilL ? .45f : 0,r=right && now<untilR ? .45f : 0;
+        return l+r==0 ? input : new(Math.Max(l,input.Left),Math.Max(r,input.Right),input.Level,now);
+    }
+}
+
 // VIIPER 0.10.1 dualsense_full TCP protocol. All connections stay on this PC.
 sealed class DualSenseBridge : IDisposable
 {
@@ -19,7 +54,13 @@ sealed class DualSenseBridge : IDisposable
     long lastInput;
     volatile Signal pcm=new(), rumble=new();
     public volatile string Status="Connecting to local VIIPER…";
-    public volatile bool Connected, SawInput, SawHaptics, SawRumble;
+    public volatile bool Connected, SawInput, TriggerTaps;
+    readonly TriggerCues cues=new();
+    int seen;
+    public Observed Seen=>(Observed)Volatile.Read(ref seen);
+    public bool SawHaptics=>(Seen&(Observed.Left|Observed.Right))!=0;
+    public bool SawRumble=>(Seen&Observed.Rumble)!=0;
+    public void ResetIndicators()=>Interlocked.Exchange(ref seen,0);
 
     public DualSenseBridge(Func<bool> focused,int port=43242)
     {
@@ -71,6 +112,7 @@ sealed class DualSenseBridge : IDisposable
         {
             bool update=now-lastInput>=120 || !state.SequenceEqual(latest);
             state.CopyTo(latest);
+            if (TriggerTaps) cues.Pull(state[9],state[10],now);
             lastInput=now;
             SawInput=true;
             if (update && changed.CurrentCount==0) changed.Release();
@@ -107,20 +149,28 @@ sealed class DualSenseBridge : IDisposable
         }
     }
 
-    // Four-channel s16le. Drop both speaker channels, keep each haptic envelope.
-    internal static Signal Haptics(ReadOnlySpan<byte> data,long now)
+    // Four-channel s16le. Only the rear pair contributes to grip output.
+    internal static Signal Haptics(ReadOnlySpan<byte> data,long now,out Observed flags)
     {
         long l=0,r=0;
+        flags=Observed.Frames;
         for (int i=4;i<data.Length;i+=8)
         {
+            if ((flags&Observed.Front)==0 &&
+                (Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-4)..]))>2 ||
+                 Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-2)..]))>2))
+                flags|=Observed.Front;
             int a=BinaryPrimitives.ReadInt16LittleEndian(data[i..]);
             int b=BinaryPrimitives.ReadInt16LittleEndian(data[(i+2)..]);
             l+=a*a;
             r+=b*b;
         }
         int frames=data.Length/8;
-        float Level(long sum)=>Math.Min(1,MathF.Sqrt((float)sum/frames)/16384f);
+        // Ignore digital silence with a couple of bits of dither.
+        float Level(long sum)=>sum<=4*frames ? 0 : Math.Min(1,MathF.Sqrt((float)sum/frames)/16384f);
         float left=Level(l),right=Level(r);
+        if (left>0) flags|=Observed.Left;
+        if (right>0) flags|=Observed.Right;
         return new(left,right,Math.Max(left,right),now);
     }
 
@@ -141,17 +191,19 @@ sealed class DualSenseBridge : IDisposable
             if (!focused()) continue;
             if (audio)
             {
-                Signal sample=Haptics(buffer,now);
-                if (sample.Level>0)
-                {
-                    SawHaptics=true;
-                    pcm=sample;
-                }
+                Signal sample=Haptics(buffer,now,out var flags);
+                Interlocked.Or(ref seen,(int)flags);
+                if (sample.Level>0) pcm=sample;
             }
-            else if (Rumble(buffer,now) is {} motor)
+            else
             {
-                if (motor.Level>0) SawRumble=true;
-                rumble=motor;
+                var flags=cues.Configure(buffer);
+                if (Rumble(buffer,now) is {} motor)
+                {
+                    if (motor.Level>0) flags|=Observed.Rumble;
+                    rumble=motor;
+                }
+                Interlocked.Or(ref seen,(int)flags);
             }
         }
     }
@@ -161,11 +213,14 @@ sealed class DualSenseBridge : IDisposable
         if (!Connected || !focused())
         {
             pcm=rumble=new();
+            lock (latest) cues.Clear();
             return new();
         }
         Signal sample=pcm,motor=rumble;
-        if (now-sample.At<32 && sample.Level>0) return sample;
-        return now-motor.At<250 && motor.Level>0 ? motor with { At=now } : new();
+        Signal result=now-sample.At<32 && sample.Level>0 ? sample :
+            now-motor.At<250 && motor.Level>0 ? motor with { At=now } : new();
+        if (!TriggerTaps) return result;
+        lock (latest) return cues.Mix(result,now);
     }
 
     async Task<JsonElement> Request(string command,CancellationToken token)
