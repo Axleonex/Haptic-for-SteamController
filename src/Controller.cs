@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 record Endpoint(string Path, string Label, int Size)
 {

@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 enum Texture { Soft, Hollow, Sharp, Heavy }
 enum Motion { Unknown, Still, Moving }
@@ -130,12 +130,12 @@ sealed class InputMonitor
     readonly Dictionary<long,string> paths=new();
     string? path;
     public bool Active => path!=null;
-    public static bool Foreground(int game)
+    public static int ForegroundPid()
     {
-        if (game<=0) return false;
         GetWindowThreadProcessId(GetForegroundWindow(),out uint pid);
-        return pid==game;
+        return (int)pid;
     }
+    public static bool Foreground(int game) => game>0 && ForegroundPid()==game;
     public void Watch(nint hwnd,string? target,ControlHints hints)
     {
         if (target==path) return;

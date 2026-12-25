@@ -1,6 +1,6 @@
 ﻿using System.Diagnostics;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 // At 48 kHz, remove subsonic drift, then smooth twice around 190 Hz.
 // Use 10 ms energy windows and compare them to the recent background.
@@ -85,15 +85,20 @@ sealed class Engine : IDisposable
     readonly ManualResetEvent quit = new(false);
     readonly Thread audio, motors, scan;
     readonly Func<Endpoint,Controller> open;
-    readonly Func<int> findGame;
+    readonly Func<int>? findGame;
+    readonly Func<int,bool> inFocus;
+    readonly GameSelection games=new();
+    public volatile GameRules Rules=GameRules.Default;
+    public volatile string LastGame="";
     readonly Func<List<Endpoint>> discover;
     readonly Func<int,IAudioFeed> listen;
-    public Engine() : this(e=>new Controller(e), GameId, Controller.Scan, pid=>new GameAudio(pid)) {}
-    internal Engine(Func<Endpoint,Controller> open, Func<int> findGame,
-        Func<List<Endpoint>> discover, Func<int,IAudioFeed> listen)
+    public Engine() : this(e=>new Controller(e), null, Controller.Scan, pid=>new GameAudio(pid)) {}
+    internal Engine(Func<Endpoint,Controller> open, Func<int>? findGame,
+        Func<List<Endpoint>> discover, Func<int,IAudioFeed> listen, Func<int,bool>? inFocus=null)
     {
         this.open=open;
         this.findGame=findGame;
+        this.inFocus=inFocus ?? InputMonitor.Foreground;
         this.discover=discover;
         this.listen=listen;
         audio = new Thread(Capture) { IsBackground=true };
@@ -136,34 +141,52 @@ sealed class Engine : IDisposable
         {
             try
             {
-                int pid = Enabled && Selected!=null ? findGame() : 0;
+                var rules=Rules;
+                bool focused=rules.Scope!=GameScope.Ffxiv;
+                (int pid,string name)=Enabled && Selected!=null
+                    ? findGame!=null ? (findGame(),"FFXIV") : games.Find(rules)
+                    : (0,"");
                 if (pid == 0)
                 {
                     Game = !Enabled ? "Audio paused" : Selected==null ?
-                        "Waiting for a controller" : "Waiting for FFXIV to start";
-                    quit.WaitOne(800);
+                        "Waiting for a controller" : rules.Waiting;
+                    quit.WaitOne(focused && Enabled && Selected!=null ? 400 : 800);
                     continue;
                 }
-                Game = "Connecting to FFXIV audio";
+                if (!ReferenceEquals(rules,Rules) || !Enabled || Selected==null) continue;
+                if (focused && !inFocus(pid)) { quit.WaitOne(100); continue; }
+                Game = "Connecting to "+name;
                 using var capture = listen(pid);
+                if (focused && !inFocus(pid)) continue;
+                LastGame=name;
                 GamePid=pid;
-                long check = 0;
-                while (Enabled && Selected!=null && !quit.WaitOne(0))
+                long check = 0, nextDisplay=0;
+                while (Enabled && Selected!=null && ReferenceEquals(rules,Rules) && !quit.WaitOne(0))
                 {
                     long now = Environment.TickCount64;
-                    if (now >= check)
+                    if (focused)
                     {
-                        if (findGame() != pid) break;
+                        if (!inFocus(pid)) break;
+                    }
+                    else if (now >= check)
+                    {
+                        if ((findGame?.Invoke() ?? GameId()) != pid) break;
                         check = now + 1000;
                     }
                     capture.Detector.Movement=Hints.State(now);
                     if (capture.Pump(Profile, Sensitivity / 100f))
                     {
+                        if (!ReferenceEquals(rules,Rules) || !Enabled || Selected==null ||
+                            (focused && !inFocus(pid))) break;
                         var d = capture.Detector;
                         Input = new(d.Left, d.Right, d.Level, Environment.TickCount64);
                     }
-                    Game = now - Input.At < 120 && Input.Level > .0001f
-                        ? "FFXIV audio active" : "FFXIV connected • waiting for sound";
+                    if (now>=nextDisplay)
+                    {
+                        Game = now - Input.At < 120 && Input.Level > .0001f
+                            ? "Listening • "+name : "Waiting for sound • "+name;
+                        nextDisplay=now+200;
+                    }
                 }
             }
             catch (Exception ex)

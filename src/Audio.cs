@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 // Process loopback runs on a background MTA. Never switch to desktop capture.
 interface IAudioFeed : IDisposable

@@ -2,7 +2,7 @@ using Microsoft.Win32.SafeHandles;
 using System.Buffers.Binary;
 using System.IO.Pipes;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 // Test the production background workers and Windows WriteFile without a game,
 // audio playback, a virtual driver, or any output to physical devices.
@@ -26,6 +26,7 @@ static class Checks
     }
     public static void ExerciseEngine(Action<bool,string> check)
     {
+        ExerciseGameSelection(check);
         ExerciseSelective(check);
         Endpoint? Match(ushort vendor=0x28de,ushort product=0x1302,ushort page=0xff00,ushort usage=1,ushort size=10)
             => Controller.Match("offline",vendor,product,page,usage,size);
@@ -44,7 +45,7 @@ static class Checks
             reader.CopyTo(stream);
             return stream.ToArray();
         });
-        int opens=0, polls=0, pid=0, failOnce=0;
+        int opens=0, polls=0, pid=0, failOnce=0, foreground=0;
         Controller Connect(Endpoint target)
         {
             if (Interlocked.Exchange(ref failOnce,0)==1) throw new IOException("Forced device busy");
@@ -55,7 +56,7 @@ static class Checks
         int Find(){ Interlocked.Increment(ref polls); return Volatile.Read(ref pid); }
         void Expect(Func<bool> condition,string name,int ms=3000) =>
             check(SpinWait.SpinUntil(condition,ms),name);
-        using (var engine=new Engine(Connect,Find,()=>[endpoint],_=>feed))
+        using (var engine=new Engine(Connect,Find,()=>[endpoint],_=>feed,id=>id==Volatile.Read(ref foreground)))
         {
             engine.Profile=2;
             Expect(()=>engine.Game=="Waiting for a controller" && polls==0,"idle with no controller skips game polling");
@@ -94,6 +95,16 @@ static class Checks
             Expect(()=>engine.Game=="Waiting for FFXIV to start" && engine.Output==new Signal(),"game exit stops vibration");
             Volatile.Write(ref pid,43);
             Expect(()=>engine.Output.Left>0,"game restart resumes vibration");
+            engine.Rules=new GameRules(GameScope.Any,[]);
+            Expect(()=>engine.GamePid==0 && engine.Output==new Signal(),"leaving FFXIV-only mode drops the background game");
+            Volatile.Write(ref foreground,43);
+            Expect(()=>engine.GamePid==43 && engine.Output.Left>0,"Any game follows foreground game");
+            Volatile.Write(ref foreground,0);
+            Expect(()=>engine.GamePid==0 && engine.Output==new Signal(),"focus loss stops both grips",550);
+            engine.Rules=new GameRules(GameScope.PlayStation,[]);
+            Volatile.Write(ref pid,46);
+            Volatile.Write(ref foreground,46);
+            Expect(()=>engine.GamePid==46 && engine.Output.Left>0,"new foreground game attaches after mode switch");
         }
         server.Dispose();
         check(receive.Wait(2500),"background worker stops and pipe drains");
@@ -116,6 +127,59 @@ static class Checks
         }
         check(stereo,"serialized left, stop, right and stereo sequence within strength limit");
         check(stopped,"closing during active feedback writes final stop");
+    }
+    static void ExerciseGameSelection(Action<bool,string> check)
+    {
+        var root=Directory.CreateTempSubdirectory("HapticChecks-");
+        try
+        {
+            string steam=Directory.CreateDirectory(Path.Combine(root.FullName,"steamapps")).FullName;
+            string epic=Directory.CreateDirectory(Path.Combine(root.FullName,"epic")).FullName;
+            var games=new GameSelection(epic);
+            var any=new GameRules(GameScope.Any,[]);
+            var ps=new GameRules(GameScope.PlayStation,[]);
+            string Fixture(int id,string name)
+            {
+                File.WriteAllText(Path.Combine(steam,$"appmanifest_{id}.acf"),
+                    $"\"name\" \"{name}\"\n\"installdir\" \"{name}\"");
+                return Path.Combine(steam,"common",name,"bin","game.exe");
+            }
+            string sony=Fixture(553850,"Helldivers 2");
+            string other=Fixture(1091500,"Cyberpunk 2077");
+            check(games.Match(sony,ps)?.PlayStation==true && games.Match(sony,any)!=null,
+                "PlayStation-published Steam ID accepted in both multi-game modes");
+            check(games.Match(other,any)!=null && games.Match(other,ps)==null,
+                "unrelated Steam ID excluded from PlayStation mode");
+            check(games.Match(sony,GameRules.Default)==null &&
+                games.Match(Path.Combine(root.FullName,"ffxiv_dx11.exe"),GameRules.Default)!=null,
+                "FFXIV-only filter preserved");
+            check(games.Match(Path.Combine(steam,"common","Helldivers 2 Copy","game.exe"),any)==null,
+                "similarly named folders outside the install are excluded");
+            string location=Path.Combine(root.FullName,"EpicGame");
+            File.WriteAllText(Path.Combine(epic,"bad.item"),"{");
+            File.WriteAllText(Path.Combine(epic,"test.item"),System.Text.Json.JsonSerializer.Serialize(
+                new {DisplayName="God of War Ragnarök",InstallLocation=location,bIsApplication=true}));
+            check(games.Match(Path.Combine(location,"game.exe"),ps)?.PlayStation==true &&
+                games.Match(Path.Combine(location+"-other","game.exe"),any)==null,"Epic title and path boundary");
+            string custom=Path.Combine(root.FullName,"Standalone","Game.exe");
+            var added=new AddedGame(custom,false);
+            var manual=new GameRules(GameScope.Any,[added]);
+            check(games.Match(custom,any)==null && games.Match(custom,manual)!=null &&
+                games.Match(custom,manual with { Scope=GameScope.PlayStation })==null,"manual executable scope");
+            var tagged=ps with { Extra=[added with { PlayStation=true }] };
+            check(games.Match(custom.ToUpperInvariant(),tagged)!=null &&
+                games.Match(Path.Combine(root.FullName,"Game.exe"),tagged)==null,
+                "manual PlayStation games match the full path");
+            var restored=Dashboard.ReadRules(["3","40","100","","0",.. Dashboard.RuleLines(tagged)]);
+            check(restored.Scope==GameScope.PlayStation && restored.Extra.SequenceEqual(tagged.Extra) &&
+                Dashboard.ReadRules(["3","40","100","","0","99"])==GameRules.Default,
+                "game list round-trip and invalid mode defaults to FFXIV");
+            check(!GameSelection.Candidate(Path.Combine(location,"chrome.exe")) &&
+                !GameSelection.Candidate(Path.Combine(location,"Discord.exe")) &&
+                !GameSelection.Candidate(Path.Combine(location,"GameLauncher.exe")),
+                "common browsers, chat and launcher processes excluded");
+        }
+        finally { root.Delete(true); }
     }
     static void ExerciseSelective(Action<bool,string> check)
     {

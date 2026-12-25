@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace RiftPulse;
+namespace HapticForSteamController;
 
 static class Program
 {
@@ -30,7 +30,7 @@ static class Program
             return ok ? 0 : 1;
         }
         using var mutex = new Mutex(true, @"Local\RiftPulse.FFXIV", out bool first);
-        if (!first) { MessageBox.Show("RiftPulse is already running. Check your taskbar.", "RiftPulse"); return 0; }
+        if (!first) { MessageBox.Show("Haptic for SteamController or RiftPulse is already running. Check your taskbar.", "Haptic for SteamController"); return 0; }
         if (args is ["--preview", var path]) { using var preview = new Dashboard(true); preview.SavePreview(path); return 0; }
         Application.Run(new Dashboard());
         return 0;
@@ -93,7 +93,8 @@ sealed class Dashboard : Form
         Mint = Color.FromArgb(103,234,204), Blue = Color.FromArgb(126,176,255);
     readonly Engine engine;
     readonly System.Windows.Forms.Timer tick = new() { Interval=55 };
-    readonly ComboBox devices, mode;
+    readonly ComboBox devices, mode, scope;
+    readonly Button gameButton;
     readonly Label source, status, info, strengthValue, sensitivityValue;
     readonly Button test, pause, sample;
     readonly CheckBox clicks;
@@ -102,7 +103,7 @@ sealed class Dashboard : Form
     static readonly int[] modes=[3,4,0,1,2];
     readonly Bar level, left, right, strength, sensitivity;
     readonly string prefs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "RiftPulse","preferences-1.1.txt");
+        "Haptic for SteamController","preferences.txt");
     List<Endpoint> known = new();
     string preferred = "";
     bool busy;
@@ -113,42 +114,52 @@ sealed class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="RiftPulse 1.1  |  FFXIV";
+        Text="Haptic for SteamController 1.2";
         BackColor=Bg;
         ForeColor=Ink;
-        ClientSize=new(544,675);
+        ClientSize=new(544,696);
         AutoScaleDimensions=new(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
         FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;
         StartPosition=FormStartPosition.CenterScreen;
         Font=new Font("Segoe UI",10f);
-        LabelAt(this,"RiftPulse",24,14,220,43,23,Ink,true);
-        LabelAt(this,"FINAL FANTASY XIV    /    STEAM CONTROLLER",26,59,360,21,9,Mint,true);
+        LabelAt(this,"Haptic for SteamController",21,11,366,42,18,Ink,true);
+        LabelAt(this,"GAME AUDIO    /    GRIP FEEDBACK",26,52,360,21,9,Mint,true);
         var setup=ActionAt(this,"Setup guide",390,25,130,38,false);
         setup.Click+=(_,_)=>MessageBox.Show(this,
             "1. Connect your Steam Controller by USB first. Keep Steam open with Steam Input enabled and a Gamepad layout. For a Puck, try each slot until you feel left then right.\n\n" +
-            "2. Launch FFXIV. In Character Configuration, switch to Gamepad Mode for the cross hotbar. In System Configuration → Gamepad Settings, enable the gamepad and choose ✕○□△ + Touch Pad (Type 3) for PS5 icons. Apply and restart FFXIV.\n\n" +
-            "3. Use Selective for short steps and impacts. Flight filters out lighter sounds. Switch back manually after landing. Lower music in FFXIV if beats trigger pulses.\n\n" +
-            "4. While FFXIV is in focus, stick movement can help pick out softer taps. Optional trigger clicks pulse the matching grip during a pull. Audio-only fallback works if Steam hides controller input.\n\n" +
-            "RiftPulse estimates the feel from sound. It cannot read terrain, reproduce the dedicated DualSense track or change trigger resistance.",
-            "PlayStation-style controls",MessageBoxButtons.OK,MessageBoxIcon.Information);
-        var connection=Card(96,181);
-        LabelAt(connection,"01   /   GAME AUDIO",18,11,290,22,9,Blue,true);
-        var play=ActionAt(connection,"Play via Steam",325,12,152,39,false);
-        play.BackColor=Color.FromArgb(44,59,80);
-        play.Click+=(_,_)=>{
+            "2. Choose Final Fantasy XIV only for the original behavior. Any game and PlayStation PC only follow the game in focus. Switch back to the game after using this window.\n\n" +
+            "3. Steam and Epic installs are detected from local manifests. For another store or a missed game, use Game list to add the actual game EXE. Check a game to include it in PlayStation PC only.\n\n" +
+            "4. Start with Selective. Flight filters out lighter sounds. Optional trigger clicks pulse the matching grip. Only games that play local audio can drive these effects.\n\n" +
+            "This app estimates feedback from sound. It cannot read terrain, reproduce the dedicated DualSense track or change trigger resistance.",
+            "Haptic for SteamController",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        var connection=Card(86,212);
+        LabelAt(connection,"01   /   ACTIVE FOR",18,6,290,21,9,Blue,true);
+        scope=Choices(connection,18,30,294);
+        scope.Items.AddRange(["Final Fantasy XIV only","Any game","PlayStation PC only"]);
+        gameButton=ActionAt(connection,"Play FFXIV",325,25,152,36,false);
+        gameButton.BackColor=Color.FromArgb(44,59,80);
+        scope.SelectedIndexChanged+=(_,_)=>{
+            if (scope.SelectedIndex<0) return;
+            engine.Rules=engine.Rules with { Scope=(GameScope)scope.SelectedIndex };
+            engine.LastGame="";
+            engine.CancelTest();
+            gameButton.Text=scope.SelectedIndex==0?"Play FFXIV":"Game list...";
+        };
+        gameButton.Click+=(_,_)=>{
+            if (scope.SelectedIndex!=0) { EditGames(); return; }
             try
             {
-                if (Engine.GameId()!=0) { MessageBox.Show(this,"FFXIV is already running.","RiftPulse"); return; }
+                if (Engine.GameId()!=0) { MessageBox.Show(this,"FFXIV is already running.",Text); return; }
                 Process.Start(new ProcessStartInfo("steam://rungameid/39210") { UseShellExecute=true });
             }
-            catch (Exception) { MessageBox.Show(this,"Open FFXIV from your usual launcher. RiftPulse will detect the game.","RiftPulse"); }
+            catch (Exception) { MessageBox.Show(this,"Open FFXIV from your usual launcher. The app will detect the game.",Text); }
         };
-        source=LabelAt(connection,"Waiting for a controller",18,34,302,24,10,Ink);
-        level=new Bar(connection,19,63,457,6,Blue);
-        LabelAt(connection,"02   /   CONTROLLER",18,80,300,21,9,Blue,true);
-        devices=Choices(connection,18,107,294);
+        source=LabelAt(connection,"Waiting for a controller",18,64,460,24,10,Ink);
+        level=new Bar(connection,19,94,457,6,Blue);
+        LabelAt(connection,"02   /   CONTROLLER",18,111,300,21,9,Blue,true);
+        devices=Choices(connection,18,138,294);
         devices.Items.Add("No controller detected");
         devices.SelectedIndex=0;
         devices.Enabled=false;
@@ -158,12 +169,12 @@ sealed class Dashboard : Form
             engine.Selected=devices.SelectedItem as Endpoint;
             preferred=engine.Selected?.Label ?? "";
         };
-        test=ActionAt(connection,"Test grips",325,103,152,35,true);
+        test=ActionAt(connection,"Test grips",325,134,152,35,true);
         test.Enabled=false;
         test.Click+=(_,_)=>engine.Test();
-        status=LabelAt(connection,"Connect the controller by USB or wake it on the Puck",18,143,460,26,9.5f,Muted);
+        status=LabelAt(connection,"Connect the controller by USB or wake it on the Puck",18,174,460,26,9.5f,Muted);
 
-        var tuning=Card(289,278);
+        var tuning=Card(310,278);
         LabelAt(tuning,"03   /   RESPONSE",18,16,215,23,9,Blue,true);
         mode=Choices(tuning,251,14,226);
         mode.Items.AddRange(["Selective","Flight","Impacts only","Balanced","Immersive"]);
@@ -196,20 +207,20 @@ sealed class Dashboard : Form
             ForeColor=Ink,Cursor=Cursors.Hand };
         clicks.CheckedChanged+=(_,_)=>engine.TriggerClicks=clicks.Checked;
         tuning.Controls.Add(clicks);
-        linked=LabelAt(tuning,"Stick and trigger input waits for FFXIV",18,239,303,25,9,Muted);
+        linked=LabelAt(tuning,"Waiting for game input",18,239,303,25,9,Muted);
         sample=ActionAt(tuning,"Try 4 effects",325,217,152,39,false);
         sample.BackColor=Color.FromArgb(44,59,80);
         sample.Enabled=false;
         sample.Click+=(_,_)=>engine.Preview();
         strength.Change=v=>{ engine.Strength=v; strengthValue.Text=v+"%"; test.Enabled=sample.Enabled=engine.Selected!=null && v>0; };
-        pause=ActionAt(this,"Pause feedback",24,585,168,43,true);
+        pause=ActionAt(this,"Pause feedback",24,606,168,43,true);
         pause.Click+=(_,_)=>{
             engine.CancelTest();
             engine.Enabled=!engine.Enabled;
             pause.Text=engine.Enabled ? "Pause feedback" : "Resume feedback";
         };
-        LabelAt(this,"Minimize to keep playing. Close to stop.",206,590,317,33,9.5f,Muted);
-        LabelAt(this,"Game audio only    •    No microphone    •    No recording",24,637,496,23,9,Muted);
+        LabelAt(this,"Minimize to keep playing. Close to stop.",206,611,317,33,9.5f,Muted);
+        LabelAt(this,"Game audio only    •    No microphone    •    No recording",24,658,496,23,9,Muted);
         RestoreSettings();
         tick.Tick+=(_,_)=>UpdateState();
         if (!preview || offline!=null) tick.Start();
@@ -234,6 +245,15 @@ sealed class Dashboard : Form
         if (form.WindowState!=FormWindowState.Minimized || form.engine.Selected!=endpoint)
             throw new Exception("Minimized device detection failed");
         log.Add("PASS  minimized dashboard still processes simulated controller discovery");
+        form.scope.SelectedIndex=1;
+        if (form.engine.Rules.Scope!=GameScope.Any || !form.gameButton.Text.StartsWith("Game list"))
+            throw new Exception("Any game selection not applied");
+        form.scope.SelectedIndex=2;
+        if (form.engine.Rules.Scope!=GameScope.PlayStation) throw new Exception("PlayStation selection not applied");
+        form.scope.SelectedIndex=0;
+        if (form.engine.Rules.Scope!=GameScope.Ffxiv || form.gameButton.Text!="Play FFXIV")
+            throw new Exception("FFXIV launch button not restored");
+        log.Add("PASS  all three UI choices switch the active filter");
         form.monitor.Watch(form.Handle,endpoint.Path,form.engine.Hints);
         if (!form.monitor.Active) throw new Exception("Raw Input registration failed");
         form.monitor.Watch(0,null,form.engine.Hints);
@@ -245,6 +265,47 @@ sealed class Dashboard : Form
         log.Add("PASS  disconnect clears target and disables manual test");
         form.Close();
     }
+    void EditGames()
+    {
+        using var dialog=new Form { Text="Game list", BackColor=Bg,ForeColor=Ink,Font=Font,
+            ClientSize=new(570,380),StartPosition=FormStartPosition.CenterParent,
+            FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false };
+        LabelAt(dialog,"Additional games",18,12,535,32,15,Ink,true);
+        LabelAt(dialog,"Steam and Epic games are detected automatically. Add missed games here.\nCheck a box to include that game in PlayStation PC only, too.",18,48,535,50,10,Muted);
+        var list=new CheckedListBox { Bounds=new(20,109,530,191),CheckOnClick=true,
+            BackColor=PanelColor,ForeColor=Ink,HorizontalScrollbar=true,BorderStyle=BorderStyle.None,
+            IntegralHeight=false,AccessibleName="Game paths. Checked games are included in PlayStation PC only." };
+        dialog.Controls.Add(list);
+        foreach (var game in engine.Rules.Extra) list.Items.Add(game.Exe,game.PlayStation);
+        var add=ActionAt(dialog,"Add game...",20,320,132,39,false);
+        var remove=ActionAt(dialog,"Remove",162,320,110,39,false);
+        var cancel=ActionAt(dialog,"Cancel",309,320,108,39,false);
+        var save=ActionAt(dialog,"Save",427,320,123,39,true);
+        cancel.DialogResult=DialogResult.Cancel;
+        save.DialogResult=DialogResult.OK;
+        dialog.CancelButton=cancel;
+        dialog.AcceptButton=save;
+        add.Click+=(_,_)=>{
+            using var picker=new OpenFileDialog { Title="Choose the game executable, not its launcher",
+                Filter="Game executable (*.exe)|*.exe",Multiselect=true,CheckFileExists=true };
+            if (picker.ShowDialog(dialog)!=DialogResult.OK) return;
+            foreach (string file in picker.FileNames)
+            {
+                if (!GameSelection.Candidate(file))
+                {
+                    MessageBox.Show(dialog,"Choose a local game executable. Launchers and browser apps are excluded.","Game list");
+                    continue;
+                }
+                if (!list.Items.Cast<string>().Contains(file,StringComparer.OrdinalIgnoreCase))
+                    list.Items.Add(file,engine.Rules.Scope==GameScope.PlayStation);
+            }
+        };
+        remove.Click+=(_,_)=>{ if (list.SelectedIndex>=0) list.Items.RemoveAt(list.SelectedIndex); };
+        if (dialog.ShowDialog(this)!=DialogResult.OK) return;
+        engine.Rules=engine.Rules with { Extra=list.Items.Cast<string>()
+            .Select((s,i)=>new AddedGame(s,list.GetItemChecked(i))).ToArray() };
+        SaveSettings();
+    }
     void RestoreSettings()
     {
         string[] saved=[];
@@ -254,8 +315,14 @@ sealed class Dashboard : Form
             if (File.Exists(prefs)) saved=File.ReadAllLines(prefs);
             else
             {
-                var prior=Path.Combine(Path.GetDirectoryName(prefs)!,"preferences.txt");
-                if (File.Exists(prior)) { saved=File.ReadAllLines(prior); migrated=true; }
+                var old=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RiftPulse");
+                var prior=Path.Combine(old,"preferences-1.1.txt");
+                if (File.Exists(prior)) saved=File.ReadAllLines(prior);
+                else
+                {
+                    prior=Path.Combine(old,"preferences.txt");
+                    if (File.Exists(prior)) { saved=File.ReadAllLines(prior); migrated=true; }
+                }
             }
         }
         catch (Exception) { }
@@ -266,6 +333,32 @@ sealed class Dashboard : Form
         sensitivity.Set(Read(2,100,25,300));
         if (saved.Length>3) preferred=saved[3];
         clicks.Checked=saved.Length>4 && saved[4]=="1";
+        engine.Rules=ReadRules(saved);
+        scope.SelectedIndex=(int)engine.Rules.Scope;
+    }
+    internal static GameRules ReadRules(string[] settings)
+    {
+        if (settings.Length<6 || !int.TryParse(settings[5],out int value) || value is <0 or >2)
+            return GameRules.Default;
+        return new((GameScope)value,settings.Skip(6)
+            .Where(x=>x.Length>2 && x[1]=='|' && x[0] is '0' or '1' && GameSelection.Candidate(x[2..]))
+            .Select(x=>new AddedGame(x[2..],x[0]=='1')).ToArray());
+    }
+    internal static IEnumerable<string> RuleLines(GameRules rules) =>
+        rules.Extra.Select(x=>(x.PlayStation?"1|":"0|")+x.Exe).Prepend(((int)rules.Scope).ToString());
+    void SaveSettings()
+    {
+        if (preview) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
+            string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Sensitivity.ToString(),preferred,clicks.Checked?"1":"0"];
+            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this,"Windows could not save your game list and settings.",Text);
+        }
     }
     void UpdateState()
     {
@@ -291,11 +384,12 @@ sealed class Dashboard : Form
         bool inGame=wantInput && InputMonitor.Foreground(engine.GamePid);
         monitor.Watch(Handle,inGame?engine.Selected?.Path:null,engine.Hints);
         linked.Text=!engine.Enabled ? "Paused" : !wantInput && engine.Selected!=null ? "Audio only" :
-            engine.GamePid==0 ? "Stick and trigger input waits for FFXIV" :
-            !inGame ? "Switch to FFXIV for controller input" :
+            engine.GamePid==0 ? "Waiting for game input" :
+            !inGame ? "Focus the game for controller input" :
             engine.Hints.Recent(Environment.TickCount64) ? "Controller input linked" : "Audio only • waiting for input";
         status.Text=engine.Strength==0 ? "Raise grip strength to feel vibration" : engine.Device;
-        source.Text=engine.Game;
+        source.Text=engine.Game==engine.Rules.Waiting && engine.LastGame.Length>0 && engine.Rules.Scope!=GameScope.Ffxiv ?
+            "Waiting for game focus • Last: "+engine.LastGame : engine.Game;
         Signal input=engine.Input, output=engine.Output;
         level.Set(Environment.TickCount64-input.At < 120 && input.Level>.0001f ?
             (int)Math.Clamp(100+25*Math.Log10(input.Level),0,100) : 0);
@@ -403,15 +497,7 @@ sealed class Dashboard : Form
         tick.Dispose();
         monitor.Watch(0,null,engine.Hints);
         engine.Dispose();
-        if (!preview)
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
-                File.WriteAllLines(prefs,[engine.Profile.ToString(),engine.Strength.ToString(),engine.Sensitivity.ToString(),preferred,clicks.Checked?"1":"0"]);
-            }
-            catch (Exception) { /* Settings are optional on a read-only profile. */ }
-        }
+        SaveSettings();
         base.OnFormClosed(e);
     }
 }

@@ -9,7 +9,9 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <DebugType>embedded</DebugType>
-    <Version>1.1.0</Version>
-    <Description>Final Fantasy XIV audio to Steam Controller grip feedback</Description>
+    <Version>1.2.0</Version>
+    <AssemblyName>Haptic for SteamController</AssemblyName>
+    <RootNamespace>HapticForSteamController</RootNamespace>
+    <Description>Game audio to grip feedback for the two-stick Steam Controller</Description>
   </PropertyGroup>
 </Project>
