@@ -4,7 +4,9 @@ Turn PC game audio into PlayStation-style haptic feedback in the grips of the tw
 
 **[Windows x64 downloads](https://github.com/Axleonex/Haptic-for-SteamController/releases)** · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues) · [Build from source](#rebuild-and-check)
 
-This branch contains **v1.4.0** with an optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) and **Check audio** diagnostics. The published **v1.2.0** download supports regular audio mode. Use the **win-x64.zip** asset for your version. Extract all files, close any previous version, then run **Haptic for SteamController.exe**. The unsigned portable build includes the .NET runtime. The GitHub source archives contain code only.
+Under **v1.4.0 → Assets**, download **Haptic-for-SteamController-1.4.0-win-x64.zip**. Extract all files, close any previous version, then run **Haptic for SteamController.exe**. The unsigned Windows x64 prerelease includes the .NET runtime. The GitHub source archives contain code only.
+
+Regular audio mode works without extra drivers. The optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) requires a separate VIIPER server and Windows USB/IP driver. Use **Check audio** to inspect the controller’s playback settings and haptic signals.
 
 ![Haptic for SteamController with the Active for selector, grip controls and effects preview](docs/haptic.png)
 
