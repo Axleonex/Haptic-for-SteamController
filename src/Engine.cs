@@ -82,7 +82,15 @@ sealed class Engine : IDisposable
     public volatile Signal Input = new(), Output = new();
     public volatile List<Endpoint> Devices = new();
     long testUntil, previewUntil;
+    public volatile Endpoint? Opened;
+    public sealed class GripTest
+    {
+        public volatile bool Left,Right,Complete;
+    }
+    public volatile GripTest? LastTest;
     readonly ManualResetEvent quit = new(false);
+    readonly AutoResetEvent rescan=new(false);
+    public void Rescan()=>rescan.Set();
     readonly Thread audio, motors, scan;
     readonly Func<Endpoint,Controller> open;
     readonly Func<int>? findGame;
@@ -108,7 +116,7 @@ sealed class Engine : IDisposable
         scan = new Thread(Discover) { IsBackground=true };
         audio.Start(); motors.Start(); scan.Start();
     }
-    public void Test() { CancelTest(); Interlocked.Exchange(ref testUntil, Environment.TickCount64 + 850); }
+    public void Test() { CancelTest(); LastTest=new(); Interlocked.Exchange(ref testUntil, Environment.TickCount64 + 850); }
     public void Preview() { CancelTest(); Interlocked.Exchange(ref previewUntil,Environment.TickCount64+3200); }
     public void ToggleBridge(int port=43242)
     {
@@ -126,6 +134,7 @@ sealed class Engine : IDisposable
     }
     public void CancelTest()
     {
+        LastTest=null;
         Interlocked.Exchange(ref testUntil, 0);
         Interlocked.Exchange(ref previewUntil,0);
     }
@@ -168,7 +177,9 @@ sealed class Engine : IDisposable
                         long now=Environment.TickCount64;
                         if (now>=next)
                         {
-                            GamePid=bridgePid=findGame?.Invoke() ?? GameId();
+                            int current=findGame?.Invoke() ?? GameId();
+                            if (bridgePid!=current) bridge.ResetGame();
+                            GamePid=bridgePid=current;
                             next=now+750;
                         }
                         Input=Enabled ? bridge.Feedback(now) : new();
@@ -235,11 +246,12 @@ sealed class Engine : IDisposable
     }
     void Discover()
     {
+        WaitHandle[] signals=[quit,rescan];
         do
         {
             try { Devices = discover(); }
             catch { Devices = new(); }
-        } while (!quit.WaitOne(2200));
+        } while (WaitHandle.WaitAny(signals,2200)!=0);
     }
     void Drive()
     {
@@ -252,11 +264,13 @@ sealed class Engine : IDisposable
                 {
                     var endpoint = Selected;
                     long now = Environment.TickCount64;
+                    var trial=LastTest;
                     long remaining = Interlocked.Read(ref testUntil) - now;
                     long preview=Interlocked.Read(ref previewUntil)-now;
                     bool testing = remaining > 0 || preview>0;
                     if (controller?.Endpoint != endpoint || (!Enabled && !testing))
                     {
+                        Opened=null;
                         controller?.Dispose();
                         controller = null;
                         Output = new();
@@ -274,6 +288,13 @@ sealed class Engine : IDisposable
                     else if (Bridge==null && !testing && Enabled && TriggerClicks && GamePid>0 && now-Input.At<85)
                         output=Hints.AddClick(output,now,Strength/100f);
                     controller.Set((ushort)(output.Left*65535), (ushort)(output.Right*65535));
+                    Opened=endpoint;
+                    if (trial!=null && trial==LastTest && !trial.Complete)
+                    {
+                        if (remaining>550 && output.Left>0) trial.Left=true;
+                        if (remaining is >0 and <=300 && output.Right>0) trial.Right=true;
+                        if (remaining<=0 && trial.Left && trial.Right) trial.Complete=true;
+                    }
                     Output = output;
                     Device = preview>0 ? (elapsed/800) switch {
                         0=>"1 / 4   Soft step",1=>"2 / 4   Hollow step",
@@ -285,6 +306,7 @@ sealed class Engine : IDisposable
                 catch (Exception ex)
                 {
                     Device = $"Output failed 0x{ex.HResult:X8} • retrying, try USB";
+                    Opened=null;
                     Output = new();
                     controller?.Dispose();
                     controller = null;
@@ -299,6 +321,6 @@ sealed class Engine : IDisposable
     {
         quit.Set();
         Bridge?.Dispose();
-        if (motors.Join(450) && audio.Join(350) && scan.Join(250)) quit.Dispose();
+        if (motors.Join(450) && audio.Join(350) && scan.Join(250)) { quit.Dispose(); rescan.Dispose(); }
     }
 }

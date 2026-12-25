@@ -61,6 +61,8 @@ sealed class DualSenseBridge : IDisposable
     public bool SawHaptics=>(Seen&(Observed.Left|Observed.Right))!=0;
     public bool SawRumble=>(Seen&Observed.Rumble)!=0;
     public void ResetIndicators()=>Interlocked.Exchange(ref seen,0);
+    public void ResetGame() { ResetIndicators(); SawInput=false; pcm=rumble=new(); }
+    internal bool Finished=>session.IsCompleted;
 
     public DualSenseBridge(Func<bool> focused,int port=43242)
     {
@@ -223,7 +225,18 @@ sealed class DualSenseBridge : IDisposable
         lock (latest) return cues.Mix(result,now);
     }
 
-    async Task<JsonElement> Request(string command,CancellationToken token)
+    Task<JsonElement> Request(string command,CancellationToken token)=>Request(port,command,token);
+    internal static bool Compatible(JsonElement ping)=>
+        string.Equals(ping.GetProperty("server").GetString(),"VIIPER",StringComparison.OrdinalIgnoreCase)
+        && ping.GetProperty("version").GetString()?.TrimStart('v')=="0.10.1";
+
+    internal static async Task<bool> Probe(int port,CancellationToken token)
+    {
+        try { return Compatible(await Request(port,"ping",token)); }
+        catch (Exception) { return false; }
+    }
+
+    static async Task<JsonElement> Request(int port,string command,CancellationToken token)
     {
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(2500);
@@ -258,8 +271,7 @@ sealed class DualSenseBridge : IDisposable
         try
         {
             var ping=await Request("ping",token);
-            if (!string.Equals(ping.GetProperty("server").GetString(),"VIIPER",StringComparison.OrdinalIgnoreCase)
-                || ping.GetProperty("version").GetString()?.TrimStart('v')!="0.10.1")
+            if (!Compatible(ping))
                 throw new InvalidDataException();
             failure="Virtual pad failed • check USB/IP and VIIPER";
             bus=(await Request("bus/create",token)).GetProperty("busId").GetUInt32();

@@ -4,6 +4,9 @@ using System.Diagnostics;
 
 namespace HapticForSteamController;
 
+enum PlaybackState { Missing, Disabled, Unknown, WrongLayout, Muted, RearSilent, LevelsUnknown, Quad }
+record Playback(string Text,PlaybackState State=PlaybackState.Missing);
+
 // On-demand, read-only Windows playback diagnostics. Never select by friendly
 // name or change the user's default device, speaker layout or channel levels.
 static class QuadAudio
@@ -104,26 +107,33 @@ static class QuadAudio
         };
         return $"{format}  ({rate} Hz)";
     }
-    static string Mix(GameAudio.IClient client)
+    static string Mix(GameAudio.IClient client,out bool quad)
     {
         client.GetMixFormat(out nint ptr);
         try
         {
             var wave=Marshal.PtrToStructure<GameAudio.WaveFormat>(ptr);
             uint mask=wave.Tag==0xfffe && wave.Extra>=22 ? (uint)Marshal.ReadInt32(ptr,20) : 0;
+            quad=wave.Channels==4 && mask==0x33;
             return Layout(wave.Channels,mask,wave.Rate);
         }
         finally { Marshal.FreeCoTaskMem(ptr); }
     }
-    static string Levels(IVolume volume,bool quad)
+    static string Levels(IVolume volume,bool quad,out PlaybackState state)
     {
+        state=PlaybackState.LevelsUnknown;
         volume.GetMute(out int mute);
         volume.GetMasterScalar(out float master);
-        if (mute!=0 || master==0) return "Playback muted or master level at zero";
+        if (mute!=0 || master==0)
+        {
+            state=PlaybackState.Muted;
+            return "Playback muted or master level at zero";
+        }
         volume.GetChannelCount(out int count);
         if (!quad || count!=4) return $"Master {master:P0} • rear controls unavailable";
         volume.GetChannelScalar(2,out float l);
         volume.GetChannelScalar(3,out float r);
+        state=l==0 || r==0 ? PlaybackState.RearSilent : PlaybackState.Quad;
         return $"Master {master:P0} • rear L {l:P0}   R {r:P0}"+(l==0 || r==0 ? " • check balance" : "");
     }
 
@@ -162,26 +172,29 @@ static class QuadAudio
         catch (COMException) { return fallback; }
     }
 
-    static string Inspect(IDevice device,int pid)
+    static Playback Inspect(IDevice device,int pid)
     {
         device.GetState(out int state);
-        if (state!=1) return state==2 ? "Controller playback disabled • enable it in Sound" :
-            "Controller playback disconnected";
-        var mix=Read<GameAudio.IClient>(device,Mix,"Mix format unavailable");
-        var levels=Read<IVolume>(device,v=>Levels(v,mix.StartsWith("Quadraphonic")),"Volume unavailable");
+        if (state!=1) return state==2 ? new("Controller playback disabled • enable it in Sound",PlaybackState.Disabled) :
+            new("Controller playback disconnected");
+        bool quad=false;
+        PlaybackState status=PlaybackState.LevelsUnknown;
+        var mix=Read<GameAudio.IClient>(device,c=>Mix(c,out quad),"Mix format unavailable");
+        var levels=Read<IVolume>(device,v=>Levels(v,quad,out status),"Volume unavailable");
         string session=pid==0 ? "Launch FFXIV to check its audio session" :
             Read<IManager>(device,m=>Session(m,pid),"FFXIV session check unavailable");
-        return mix+"\r\n"+levels+"\r\n"+session;
+        return new(mix+"\r\n"+levels+"\r\n"+session,quad ? status : PlaybackState.WrongLayout);
     }
 
-    internal static string Scan(int pid)=>Scan(pid,Controller.SonyPaths);
-    static string Scan(int pid,string[] paths)
+    internal static string Scan(int pid)=>InspectController(pid).Text;
+    internal static Playback InspectController(int pid)=>Scan(pid,Controller.SonyPaths);
+    static Playback Scan(int pid,string[] paths)
     {
         try
         {
             var ids=paths.Select(HidContainer).Where(id=>id!=Guid.Empty).Distinct().ToArray();
-            if (ids.Length!=1) return paths.Length==0 ? "Waiting for a USB DualSense • connect the bridge first" :
-                "No unique USB controller match • check playback manually";
+            if (ids.Length!=1) return new(paths.Length==0 ? "Waiting for a USB DualSense • connect the bridge first" :
+                "No unique USB controller match • check playback manually");
             var devices=Devices();
             try
             {
@@ -189,7 +202,7 @@ static class QuadAudio
                 try
                 {
                     list.GetCount(out int count);
-                    string? pending=null;
+                    Playback? pending=null;
                     for (int i=0;i<count;i++)
                     {
                         list.Item(i,out var device);
@@ -203,13 +216,13 @@ static class QuadAudio
                         }
                         finally { Marshal.ReleaseComObject(device); }
                     }
-                    return pending ?? "No matching playback endpoint • check Windows Sound";
+                    return pending ?? new Playback("No matching playback endpoint • check Windows Sound");
                 }
                 finally { Marshal.ReleaseComObject(list); }
             }
             finally { Marshal.ReleaseComObject(devices); }
         }
-        catch (Exception) { return "Windows audio check unavailable • check Sound manually"; }
+        catch (Exception) { return new("Windows audio check unavailable • check Sound manually",PlaybackState.Unknown); }
     }
 
     internal static string Remappers()
@@ -231,20 +244,20 @@ static class QuadAudio
         var devices=Devices();
         try
         {
-            check(Scan(0,[]).StartsWith("Waiting"),"no controller cannot match an unrelated playback device");
+            check(Scan(0,[]).Text.StartsWith("Waiting"),"no controller cannot match an unrelated playback device");
             devices.GetDefaultAudioEndpoint(0,1,out var device);
             try
             {
                 device.GetId(out string id);
                 check(id.Length>0,"read default playback identity without modifying it");
-                check(Use<GameAudio.IClient>(device,Mix).Contains("Hz"),"read Windows playback mix format");
-                check(Use<IVolume>(device,v=>Levels(v,false)).Length>0,"read playback mute and master controls");
+                check(Use<GameAudio.IClient>(device,c=>Mix(c,out _)).Contains("Hz"),"read Windows playback mix format");
+                check(Use<IVolume>(device,v=>Levels(v,false,out _)).Length>0,"read playback mute and master controls");
                 check(Use<IManager>(device,m=>Session(m,Environment.ProcessId)).Contains("FFXIV"),
                     "enumerate endpoint sessions without opening playback");
                 var peripherals=Controller.HidPaths().GroupBy(HidContainer).Where(g=>g.Key!=Guid.Empty);
                 foreach (var group in peripherals)
                 {
-                    if (Scan(0,group.ToArray()).Contains("Hz"))
+                    if (Scan(0,group.ToArray()).Text.Contains("Hz"))
                     {
                         check(true,"match a real Windows HID collection to playback by device container");
                         break;

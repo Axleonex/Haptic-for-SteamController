@@ -66,7 +66,9 @@ static class Checks
             Expect(()=>engine.Output is { Left: >0, Right: 0 },"worker emits left grip test");
             Expect(()=>engine.Output is { Left: 0, Right: >0 },"worker emits right grip test");
             Expect(()=>engine.Output==new Signal(),"grip test ends in silence");
+            Expect(()=>engine.LastTest is {Complete:true,Left:true,Right:true},"wizard requires both successful grip writes");
             engine.Preview();
+            check(engine.LastTest==null,"manual preview invalidates an incomplete confirmation");
             Expect(()=>engine.Device.StartsWith("1 / 4"),"four-effect preview starts before game");
             Expect(()=>engine.Device.StartsWith("2 / 4") && engine.Output.Left>0,"preview reaches the hollow pulse");
             engine.CancelTest();

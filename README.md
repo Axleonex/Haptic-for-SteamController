@@ -4,11 +4,19 @@ Turn PC game audio into PlayStation-style haptic feedback in the grips of the tw
 
 **[Windows x64 downloads](https://github.com/Axleonex/Haptic-for-SteamController/releases)** · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues) · [Build from source](#rebuild-and-check)
 
-Under **v1.4.0 → Assets**, download **Haptic-for-SteamController-1.4.0-win-x64.zip**. Extract all files, close any previous version, then run **Haptic for SteamController.exe**. The unsigned Windows x64 prerelease includes the .NET runtime. The GitHub source archives contain code only.
+This branch contains **v1.5.0** with **Guided setup**. For the portable test build, extract **Haptic-for-SteamController-1.5.0-win-x64.zip**, close any previous version, then run **Haptic for SteamController.exe**. The unsigned Windows x64 build includes the .NET runtime. Older downloads, including v1.4.0, use the previous setup guide. The GitHub source archives contain code only.
 
 Regular audio mode works without extra drivers. The optional [FFXIV DualSense beta](docs/DualSense%20setup.txt) requires a separate VIIPER server and Windows USB/IP driver. Use **Check audio** to inspect the controller’s playback settings and haptic signals.
 
 ![Haptic for SteamController with the Active for selector, grip controls and effects preview](docs/haptic.png)
+
+## Guided setup
+
+Open **Guided setup → Game audio**. Connect your controller, click **Test grips** and confirm that you felt the left grip followed by the right. **Ready to play** means the controller passed the test and automatic feedback is enabled. Launch your game and minimize Haptic.
+
+Green indicates a passed check. Yellow means a check needs attention. Red identifies a problem. Each status includes text. **Fix problems** gives instructions for the current step. Unplugging the controller clears the grip confirmation.
+
+![Guided setup awaiting a Steam Controller in regular game audio mode](docs/setup.png)
 
 ## Choose which games activate feedback
 
@@ -51,8 +59,8 @@ The icons change the display. They do not remap the physical buttons or add a Pl
 
 Square Enix documents [DualSense features over USB](https://na.finalfantasyxiv.com/lodestone/topics/detail/bdd208b52ddababad086dc9679e96a8412962edf). The beta tests whether FFXIV will send those signals to a separate virtual USB controller. **Real Windows attachment, FFXIV recognition and Steam overlay behavior remain unverified.** No extra software is required for regular mode.
 
-1. Read the [setup and rollback guide](docs/DualSense%20setup.txt). The beta requires a separately running [VIIPER 0.10.1 server](https://github.com/Alia5/VIIPER/releases/tag/v0.10.1) and a [Windows USB/IP driver](https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/getting-started/installation.md). The app installs neither.
-2. Choose **Final Fantasy XIV only → DualSense beta → Connect**. Keep Steam Input enabled for the Valve controller. Select the new controller under **Device** in FFXIV and enable **DualSense / DUALSHOCK 4 functionality**. Keep your usual speakers and microphone as Windows defaults.
+1. Choose **Guided setup → FFXIV DualSense beta**. The wizard checks for the [USB/IP driver](https://github.com/vadimgrn/usbip-win2/releases/latest) and a compatible [VIIPER 0.10.1 server](https://github.com/Alia5/VIIPER/releases/tag/v0.10.1) on the local PC. It offers download pages if needed. You install the driver yourself. **Start server** lets you select the official Windows x64 executable and confirm its launch after a checksum check. Exit the server separately from the system tray when finished.
+2. **Connect** switches to FFXIV only and creates a virtual device for the session. Keep Steam Input enabled for the Valve controller. Select the new controller under **Device** in FFXIV and enable **DualSense / DUALSHOCK 4 functionality**. Keep your usual speakers and microphone as Windows defaults. The wizard checks playback automatically. In beta, **Ready to play** also requires a quadraphonic layout, controller input and observed haptic audio. If Windows hides the rear controls, both rear channels must register.
 3. Try both trackpads, check for duplicate inputs and compare movement on different surfaces. The app copies standard physical controls while FFXIV has focus. Steam handles trackpads separately. Keyboard and mouse mappings may continue working even when Xbox-only mappings are ignored. Steam can also translate the virtual controller, preventing FFXIV from seeing it.
 4. Open **Check audio**. Click **Clear signals**, try one action in FFXIV, then check which signals arrived. The [full DualSense stream](https://github.com/Alia5/VIIPER/blob/v0.10.1/docs/devices/dualsense_full.md) provides separate speaker and haptic channels. The app detects and discards the front speaker samples and translates rear intensity into independent grip vibration. It cannot identify which process sent a sample, reproduce the exact waveform or apply adaptive trigger resistance.
 5. **Pause feedback** leaves controls connected. **Return to audio** ends the session. Select your previous device in FFXIV and stop the dedicated server when finished. The bridge is off on every launch.

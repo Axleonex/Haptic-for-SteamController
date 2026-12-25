@@ -33,6 +33,7 @@ static class Program
         if (!first) { MessageBox.Show("Haptic for SteamController or RiftPulse is already running. Check your taskbar.", "Haptic for SteamController"); return 0; }
         if (args is ["--preview", var path]) { using var preview = new Dashboard(true); preview.SavePreview(path); return 0; }
         if (args is ["--preview-audio", var file]) { using var demo=new Dashboard(true); demo.CheckAudio(file); return 0; }
+        if (args is ["--preview-setup", var folder]) { Dashboard.SetupPreviews(folder); return 0; }
         Application.Run(new Dashboard());
         return 0;
     }
@@ -43,6 +44,7 @@ static class Program
             if (!pass) throw new Exception(name);
             lines.Add("PASS  " + name);
         }
+        SetupGuide.Check(Assert);
         byte[] report = new byte[64];
         Controller.Pack(report,0x1234,0x5678);
         Assert(Convert.ToHexString(report,0,10) == "80000000341200785600" && report.Skip(10).All(v=>v==0), "Triton HID channel layout");
@@ -87,7 +89,7 @@ static class Program
 
 
 
-sealed class Dashboard : Form
+sealed partial class Dashboard : Form
 {
     static readonly Color Bg = Color.FromArgb(13,20,32), PanelColor = Color.FromArgb(24,35,52),
         Ink = Color.FromArgb(241,247,255), Muted = Color.FromArgb(174,192,214),
@@ -116,7 +118,7 @@ sealed class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.4";
+        Text="Haptic for SteamController 1.5";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -128,14 +130,8 @@ sealed class Dashboard : Form
         Font=new Font("Segoe UI",10f);
         LabelAt(this,"Haptic for SteamController",21,11,366,42,18,Ink,true);
         LabelAt(this,"STEAM CONTROLLER    /    GRIP FEEDBACK",26,52,360,21,9,Mint,true);
-        var setup=ActionAt(this,"Setup guide",390,25,130,38,false);
-        setup.Click+=(_,_)=>MessageBox.Show(this,
-            "1. Connect your Steam Controller by USB first. Keep Steam open with Steam Input enabled and a Gamepad layout. For a Puck, try each slot until you feel left then right.\n\n" +
-            "2. Choose Final Fantasy XIV only for the original behavior. Any game and PlayStation PC only follow the game in focus. Switch back to the game after using this window.\n\n" +
-            "3. Steam and Epic installs are detected from local manifests. For another store or a missed game, use Game list to add the actual game EXE. Check a game to include it in PlayStation PC only.\n\n" +
-            "4. Start with Selective. Flight filters out lighter sounds. Optional trigger clicks pulse the matching grip. Only games that play local audio can drive these effects.\n\n" +
-            "DualSense beta is optional for FFXIV. Read DualSense setup.txt first. Minimize to keep playing. Close the app to stop.",
-            "Haptic for SteamController",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        var setup=ActionAt(this,"Guided setup",380,23,140,42,false);
+        setup.Click+=(_,_)=>OpenSetup(engine.Bridge!=null);
         var connection=Card(86,212);
         LabelAt(connection,"01   /   ACTIVE FOR",18,6,290,21,9,Blue,true);
         scope=Choices(connection,18,30,294);
@@ -317,50 +313,13 @@ sealed class Dashboard : Form
 
     void ToggleBridge()
     {
-        if (engine.Bridge==null)
+        if (engine.Bridge==null) OpenSetup(true);
+        else
         {
-            if (engine.Rules.Scope!=GameScope.Ffxiv)
-            {
-                MessageBox.Show(this,"Choose Final Fantasy XIV only to try the DualSense beta.",Text);
-                return;
-            }
-            using var dialog=new Form { Text="DualSense beta", BackColor=Bg, ForeColor=Ink, Font=Font,
-                ClientSize=new(542,365), StartPosition=FormStartPosition.CenterParent,
-                FormBorderStyle=FormBorderStyle.FixedDialog, MaximizeBox=false, MinimizeBox=false };
-            LabelAt(dialog,"Try FFXIV’s own feedback",20,12,500,39,16,Ink,true);
-            LabelAt(dialog,"This experiment needs VIIPER 0.10.1 and a Windows USB/IP driver. Read the setup steps first. This app installs neither.",22,52,495,62,10,Mint);
-            LabelAt(dialog,"Connecting adds a system-wide virtual controller and audio device for this session. Steam keeps both trackpads. The virtual pad copies the physical sticks, triggers and standard buttons.",22,118,495,78,10,Ink);
-            LabelAt(dialog,"Select the new device in FFXIV. Enable DualSense functionality and use Check audio to verify the rear channels.",22,199,495,60,10,Ink);
-            var hint=LabelAt(dialog,"",22,257,497,32,9.5f,Muted);
-            var guideButton=ActionAt(dialog,"Setup steps",22,304,148,40,false);
-            var cancel=ActionAt(dialog,"Cancel",252,304,112,40,false);
-            var connect=ActionAt(dialog,"Connect",374,304,145,40,true);
-            cancel.DialogResult=DialogResult.Cancel;
-            dialog.CancelButton=cancel;
-            guideButton.Click+=(_,_)=>{
-                using var help=new Form { Text="DualSense setup", BackColor=Bg, Font=Font,
-                    ClientSize=new(710,550),StartPosition=FormStartPosition.CenterParent, MinimizeBox=false };
-                using var reader=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
-                var text=new TextBox { Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,
-                    Dock=DockStyle.Fill,BackColor=PanelColor,ForeColor=Ink,Text=reader.ReadToEnd().ReplaceLineEndings() };
-                text.Select(0,0);
-                help.Controls.Add(text);
-                help.ShowDialog(dialog);
-            };
-            connect.Click+=(_,_)=>{
-                if (Controller.SonyHid) hint.Text="Disconnect the existing DualSense before testing.";
-                else if (engine.Selected==null) hint.Text="Connect your Steam Controller and test both grips first.";
-                else dialog.DialogResult=DialogResult.OK;
-            };
-            if (dialog.ShowDialog(this)!=DialogResult.OK) return;
-            if (engine.Selected==null || Controller.SonyHid)
-            {
-                MessageBox.Show(this,"The connected controllers changed. Check the selected device and try again.",Text);
-                return;
-            }
+            engine.ToggleBridge();
+            if (wizard is {IsDisposed:false}) wizard.Choose(false);
+            UpdateState();
         }
-        engine.ToggleBridge();
-        UpdateState();
     }
     internal static void CheckBackground(List<string> log)
     {
@@ -408,6 +367,7 @@ sealed class Dashboard : Form
             throw new Exception("Disconnect did not clear selection");
         log.Add("PASS  disconnect clears target and disables manual test");
         form.Close();
+        SetupWindow.CheckFlow(log);
     }
     void EditGames()
     {

@@ -109,12 +109,17 @@ static class BridgeChecks
         }
         void Expect(Func<bool> condition,string name,int ms=1600) =>
             check(SpinWait.SpinUntil(condition,ms),name);
+        const string identity="{\"server\":\"VIIPER\",\"version\":\"v0.10.1\"}";
+        var ping=DualSenseBridge.Probe(port,token);
+        check(await Reply(identity)=="ping" && await ping && !server.Pending(),"software check only pings the local simulator");
+        var wrong=DualSenseBridge.Probe(port,token);
+        check(await Reply(identity.Replace("0.10.1","0.9.0"))=="ping" && !await wrong,
+            "setup rejects a different server version");
         engine.ToggleBridge(port);
         check(engine.Bridge==null,"virtual pad restricted to FFXIV scope");
         engine.Rules=GameRules.Default;
         engine.ToggleBridge(port);
         var bridge=engine.Bridge!;
-        const string identity="{\"server\":\"VIIPER\",\"version\":\"v0.10.1\"}";
         check(await Reply(identity)=="ping","identify simulator before creating devices");
         check(await Reply("{\"busId\":7}")=="bus/create","request an independent bus");
         TcpListener? audioServer=null;
