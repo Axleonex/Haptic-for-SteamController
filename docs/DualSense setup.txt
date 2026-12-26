@@ -109,6 +109,14 @@ Open Live tuning, enable shortcuts and click Done. With FFXIV focused, hold Ctrl
 
 Clean signal (rear audio only) skips ordinary rumble and turns off trigger cues. Expect silence if only rumble or front speaker signals arrive. Check rear activity in Check audio. Uncheck Clean signal to restore fallback rumble. Enable trigger cues again separately if wanted.
 
+Optional rear detail
+
+The original response is the default. With the beta connected, choose Rear detail > Subtle > Done. Switch back to FFXIV and repeat the same walk. Choose Original to turn all three changes off without resetting your other settings. Rear detail is also under Live tuning.
+
+Texture brings out short taps. Fine detail lifts soft signals above the noise floor. Wide dynamic range helps separate strong hits and can make medium hits softer. Subtle starts at 35% Texture, 25% Fine detail and Wide dynamic range on. Only rear audio changes. Settings apply immediately and are saved on exit.
+
+To compare surfaces, turn on Clean signal. Choose Check audio > Clear signals. Walk across one surface, then check the time since the last rear signal and both rear peaks. Repeat on another surface at the same speed. Each peak is the highest 10 ms RMS level received since clearing, before tuning. Lower Noise floor if a side is filtered. Pause feedback and repeat to check for vibration from elsewhere. These readings cannot identify a surface or prove which app sent a sample.
+
 Choosing a launcher
 
 On the main window, select Final Fantasy XIV only and click Launcher. Guided setup also offers Launcher when it is time to start FFXIV. Click Save to remember the choice. Connect the bridge before clicking Play FFXIV.

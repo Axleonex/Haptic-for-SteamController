@@ -9,6 +9,33 @@ namespace HapticForSteamController;
 [Flags]
 enum Observed { Frames=1, Front=2, Left=4, Right=8, L2=16, R2=32, Rumble=64 }
 
+// Extra energy is separate from the original RMS used for diagnostics and gating.
+sealed record RearBurst(float Left,float Right,float Level,long At,float ExtraLeft,float ExtraRight)
+    : Signal(Left,Right,Level,At);
+
+readonly record struct RearHistory(float Left,float Right,long Last)
+{
+    public RearHistory Add(Signal s)=>s.Level<=0 ? this :
+        new(Math.Max(Left,s.Left),Math.Max(Right,s.Right),s.At);
+    public string Activity(long now)
+    {
+        if (Left==0 && Right==0) return "Waiting for rear audio";
+        long ms=Math.Max(0,now-Last);
+        return ms<1000 ? "Rear audio in the last second" :
+            ms<60000 ? $"Rear audio {ms/1000}s ago" : $"Rear audio {ms/60000} min ago";
+    }
+    public string Peaks(int floor)
+    {
+        static string Percent(float value)=>value==0 ? "—" : value<.001f ? "<0.1%" : $"{value*100:F1}%";
+        if (Left==0 && Right==0) return "No rear signal yet. Try walking in FFXIV.";
+        float limit=floor/100f;
+        string gate=Math.Max(Left,Right)<=limit ? "All filtered by noise floor" :
+            Left>0 && Left<=limit ? "Left filtered by noise floor" :
+            Right>0 && Right<=limit ? "Right filtered by noise floor" : "Before tuning";
+        return $"L   {Percent(Left)}       R   {Percent(Right)}       {gate}";
+    }
+}
+
 // Only a fresh pull with an active effect can generate a short grip cue.
 // A trigger configuration packet by itself must never drive a motor.
 sealed class TriggerCues
@@ -101,7 +128,13 @@ sealed class DualSenseBridge : IDisposable
     public Observed Seen=>(Observed)Volatile.Read(ref seen);
     public bool SawHaptics=>(Seen&(Observed.Left|Observed.Right))!=0;
     public bool SawRumble=>(Seen&Observed.Rumble)!=0;
-    public void ResetIndicators()=>Interlocked.Exchange(ref seen,0);
+    readonly object indicators=new();
+    RearHistory history;
+    public RearHistory History { get { lock (indicators) return history; } }
+    public void ResetIndicators()
+    {
+        lock (indicators) { history=default; Interlocked.Exchange(ref seen,0); }
+    }
     public volatile bool DeviceConfirmed;
     public void ResetGame() { DeviceConfirmed=false; ResetIndicators(); SawInput=false; pcm=rumble=new(); }
     public void ConfirmDevice()
@@ -210,18 +243,29 @@ sealed class DualSenseBridge : IDisposable
     // Four-channel s16le. Only the rear pair contributes to grip output.
     internal static Signal Haptics(ReadOnlySpan<byte> data,long now,out Observed flags)
     {
-        long l=0,r=0;
+        long l=0,r=0,peakL=0,peakR=0;
         flags=Observed.Frames;
-        for (int i=4;i<data.Length;i+=8)
+        // Four 2.5 ms slices within the same 10 ms frame. No extra buffering.
+        const int slice=120;
+        for (int start=0;start<data.Length;start+=slice*8)
         {
-            if ((flags&Observed.Front)==0 &&
-                (Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-4)..]))>2 ||
-                 Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-2)..]))>2))
-                flags|=Observed.Front;
-            int a=BinaryPrimitives.ReadInt16LittleEndian(data[i..]);
-            int b=BinaryPrimitives.ReadInt16LittleEndian(data[(i+2)..]);
-            l+=a*a;
-            r+=b*b;
+            long sl=0,sr=0;
+            int end=Math.Min(start+slice*8,data.Length);
+            for (int i=start+4;i<end;i+=8)
+            {
+                if ((flags&Observed.Front)==0 &&
+                    (Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-4)..]))>2 ||
+                     Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(data[(i-2)..]))>2))
+                    flags|=Observed.Front;
+                int a=BinaryPrimitives.ReadInt16LittleEndian(data[i..]);
+                int b=BinaryPrimitives.ReadInt16LittleEndian(data[(i+2)..]);
+                sl+=a*a;
+                sr+=b*b;
+            }
+            l+=sl;
+            r+=sr;
+            peakL=Math.Max(peakL,sl);
+            peakR=Math.Max(peakR,sr);
         }
         int frames=data.Length/8;
         // Ignore digital silence with a couple of bits of dither.
@@ -230,6 +274,15 @@ sealed class DualSenseBridge : IDisposable
         float left=Level(l),right=Level(r);
         if (left>0) flags|=Observed.Left;
         if (right>0) flags|=Observed.Right;
+        if (frames==4*slice)
+        {
+            // Ignore small fluctuations. At maximum texture blend in half
+            // the excess above 125% of RMS, independently for each grip.
+            static float Extra(long peak,float rms)=>rms==0 ? 0 :
+                .5f*Math.Max(0,MathF.Sqrt((float)peak/slice)/32768f-1.25f*rms);
+            float dl=Extra(peakL,left),dr=Extra(peakR,right);
+            if (dl+dr>0) return new RearBurst(left,right,Math.Max(left,right),now,dl,dr);
+        }
         return new(left,right,Math.Max(left,right),now);
     }
 
@@ -251,7 +304,11 @@ sealed class DualSenseBridge : IDisposable
             if (audio)
             {
                 Signal sample=Haptics(buffer,now,out var flags);
-                Interlocked.Or(ref seen,(int)flags);
+                lock (indicators)
+                {
+                    history=history.Add(sample);
+                    Interlocked.Or(ref seen,(int)flags);
+                }
                 if (sample.Level>0) pcm=sample;
             }
             else

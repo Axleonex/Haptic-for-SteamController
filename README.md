@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.10.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.11.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.10.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.11.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -64,7 +64,23 @@ Shortcuts start off. They require an active controller, feedback enabled and the
 
 **For dedicated FFXIV effects only**, connect the DualSense beta and check **Clean signal (rear audio only)**. This skips ordinary rumble and turns off optional trigger taps. If only rumble or speaker audio arrives, Haptic stays quiet. Open **Check audio** to look for rear activity. Uncheck Clean signal to restore rumble fallback. Re-enable trigger taps separately if wanted. Other software can still vibrate your controller.
 
-The beta keeps soft signals at their original response and gradually reduces the gain for loud signals so more impacts remain distinct at 100% sensitivity. The grips still reproduce intensity, not the exact DualSense waveform. **Test grips** and **Try 4 effects** are manual previews and bypass signal filtering.
+### Rear detail for FFXIV
+
+**The original feel is still the default.** To try the new settings, connect the DualSense beta, click **Rear detail… → Subtle → Done**, then return to FFXIV. Walk the same route across two surfaces at the same speed. Choose **Original** to switch off all three enhancements without changing your main sliders. You can also open **Rear detail…** from **Live tuning**.
+
+![Rear detail with the Subtle preset selected](docs/detail.png)
+
+| Control | What you may feel |
+| --- | --- |
+| **Texture** | Brief taps stand out from steadier vibrations with the same average strength. Lower this if rough surfaces feel too sharp. |
+| **Fine detail** | Soft cues above the noise floor become stronger. Loud impacts keep their strength. If quiet steps are missing, check the floor first. |
+| **Wide dynamic range** | Strong hits stay more distinct at higher sensitivity. Medium hits may feel softer. |
+
+**Subtle** sets Texture to 35%, Fine detail to 25% and Wide dynamic range on. Changes apply immediately and are saved when Haptic closes. They only affect rear audio. Game audio, fallback rumble and manual tests keep their previous behavior.
+
+**Check the source.** Turn on **Clean signal**, open **Check audio → Clear signals**, walk for a few seconds in FFXIV, then check the time since the last rear signal and the left and right peaks. Each peak is the highest 10 ms average level (RMS) since clearing, before tuning. A filtered side stayed at or below your current noise floor. Try **Pause feedback** on the same route to check for vibration from other software.
+
+Haptic compares four 2.5 ms slices within each 10 ms window for Texture. It converts the rear channels to independent grip intensities. It cannot identify the terrain, tell which program sent a sample or reproduce the exact DualSense waveform.
 
 ## Guided setup
 
@@ -185,7 +201,7 @@ Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in c
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.10.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.11.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 

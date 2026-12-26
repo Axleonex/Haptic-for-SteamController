@@ -165,8 +165,88 @@ static class BridgeChecks
         Exercise(engine,focus,raw,state,pcm,check).GetAwaiter().GetResult();
     }
 
+    static void CheckDetail(Action<bool,string> check)
+    {
+        var t=new Tuning();
+        t.Restore(["rearGain=100","clean=1"]);
+        check(!t.Enhanced,"upgrades keep the previous response until the player opts in");
+        // Same RMS on both sides. A 2.5 ms pulse on the left, steady on the right.
+        byte[] packet=new byte[480*8];
+        for (int i=0;i<480;i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(i*8+4),i<120 ? (short)-4096 : (short)0);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(i*8+6),2048);
+        }
+        var sample=DualSenseBridge.Haptics(packet,100,out var flags);
+        var motor=new Signal(1,.5f,1,100);
+        var original=t.Select(sample,motor,110,true);
+        check(flags==(Observed.Frames|Observed.Left|Observed.Right) && original==new Signal(.125f,.125f,.0625f,100),
+            "equal-energy steady and burst samples keep original response by default");
+        t.Texture=100;
+        var textured=t.Select(sample,motor,110,true);
+        check(textured.Left>original.Left && textured.Right==original.Right && textured.Level==sample.Level,
+            "texture accents only the brief side and preserves raw meter");
+        t.FineDetail=100;
+        t.WideRange=true;
+        var enhanced=t.Select(sample,motor,110,true);
+        check(enhanced.Left>textured.Left && enhanced.Right>textured.Right && enhanced.Left>enhanced.Right,
+            "fine detail lifts quiet signals and keeps their order");
+        t.RearFloor=7;
+        check(t.Select(sample,motor,110,false) is {Left:0,Right:0},"texture cannot bypass noise floor or expose fallback");
+        t.RearFloor=0;
+        check(t.Select(sample,motor,132,true)==new Signal() && t.Select(sample,motor,132,false)==motor with {At=132},
+            "all enhancements leave rumble fallback and clean expiry unchanged");
+        var saved=new Tuning();
+        saved.Restore(t.Lines());
+        check(saved.Lines().SequenceEqual(t.Lines()),"rear enhancements persist across launches");
+        saved.Restore(["fineDetail=130","texture=-10","wideRange=2"]);
+        check(saved.FineDetail==100 && saved.Texture==0 && !saved.WideRange,"detail preferences are bounded");
+        bool legacy=true,quiet=true,ordered=true,bounded=true;
+        foreach (float gain in new[]{.25f,.5f,.51f,1,1.5f,3})
+        {
+            float last=-1;
+            for (int i=0;i<=32768;i++)
+            {
+                float x=i/32768f;
+                float drive=x*gain*2,delta=drive-.5f;
+                float prior=drive<=.5f ? drive : Math.Min(1,.5f+delta/(1+delta*(4f/3)));
+                legacy &= Tuning.Shape(x,gain,0,true)==prior;
+                float boosted=Tuning.Shape(x,gain,0,true,detail:1);
+                quiet &= drive>=.4f ? boosted==prior : boosted>=prior;
+                float wide=Tuning.Shape(x,gain,0,true,detail:1,wide:true);
+                ordered &= wide>last;
+                bounded &= wide>=0 && wide<=1;
+                last=wide;
+            }
+        }
+        check(legacy,"legacy curve matches every 16-bit magnitude across six gain settings");
+        check(quiet,"fine detail alone leaves strong hits unchanged across six gain settings");
+        check(ordered && bounded,"wide range with full detail stays ordered and capped at all tested gains");
+        check(Tuning.Shape(.95f,3,0,true,wide:true)>Tuning.Shape(.75f,3,0,true,wide:true)
+            && Tuning.Shape(.95f,3,0,true)==Tuning.Shape(.75f,3,0,true),
+            "wide range separates previously clipped loud impacts at maximum sensitivity");
+        var history=new RearHistory().Add(sample).Add(new Signal(.03f,.08f,.08f,300)).Add(new Signal(At:500));
+        check(history==new RearHistory(.0625f,.08f,300) && history.Activity(1299).Contains("last second") &&
+            history.Activity(3300).Contains("3s ago") && history.Activity(60300).Contains("1 min ago"),
+            "diagnostics keep per-side maxima and age out without refreshing on silence");
+        check(history.Peaks(8).Contains("All filtered") && history.Peaks(7).Contains("Left filtered") &&
+            history.Peaks(6).Contains("Before tuning") &&
+            new RearHistory().Activity(100).StartsWith("Waiting"),"diagnostics explain filtered peaks and empty history");
+        Array.Clear(packet);
+        for (int i=0;i<480;i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(i*8),short.MinValue);
+            packet[i*8+6]=2;
+        }
+        t.RearGain=300;
+        var silent=DualSenseBridge.Haptics(packet,140,out flags);
+        check(flags==(Observed.Frames|Observed.Front) && t.Select(silent,motor,140,true)==new Signal(),
+            "maximum enhancements ignore speaker activity and dither in Clean signal");
+    }
+
     static void CheckTuning(Action<bool,string> check)
     {
+        CheckDetail(check);
         var t=new Tuning();
         check(!t.Clean && !t.Shortcuts && t.AudioFloor==0 && t.RearFloor==0 && t.RearGain==100,
             "existing installations keep game tuning and default to automatic source selection");
@@ -375,8 +455,9 @@ static class BridgeChecks
         Expect(()=>bridge.SawHaptics && engine.Output is { Left:.2f,Right:.4f },"fragmented PCM reaches independent grips");
         check(bridge.Seen==(Observed.Frames|Observed.Front|Observed.Left|Observed.Right|Observed.Rumble),
             "diagnostics retain independent streams after feedback");
+        check(bridge.History is {Left:.25f,Right:1},"diagnostic peaks retain full input before strength scaling");
         bridge.ResetIndicators();
-        check(bridge.Seen==0 && bridge.SawInput,"clear one action without dropping controller");
+        check(bridge.Seen==0 && bridge.History==default && bridge.SawInput,"clear one action and peak levels without dropping controller");
         Expect(()=>engine.Output==new Signal(),"expired haptic audio stops both grips");
         engine.Tune.Clean=true;
         engine.Tune.RearGain=50;
@@ -389,6 +470,20 @@ static class BridgeChecks
         engine.Tune.RearGain=100;
         engine.Tune.Clean=false;
         Expect(()=>engine.Output==new Signal(),"live tuning still honors stale audio cutoff");
+        engine.Tune.Texture=100;
+        engine.Tune.FineDetail=100;
+        engine.Tune.WideRange=true;
+        var pulse=new byte[480*8];
+        for (int i=0;i<120;i++) BinaryPrimitives.WriteInt16LittleEndian(pulse.AsSpan(8*i+6),4096);
+        for (int i=0;i<15 && engine.Output.Right==0;i++)
+        {
+            await audio.WriteAsync(pulse,token);
+            await Task.Delay(10,token);
+        }
+        check(engine.Output is {Left:0,Right:>.09f and <.4f},"enhanced rear burst reaches only the right grip through live workers");
+        Expect(()=>engine.Output==new Signal(),"enhancement has no lingering vibration after packet expiry");
+        engine.Tune.Texture=engine.Tune.FineDetail=0;
+        engine.Tune.WideRange=false;
         bridge.ConfirmDevice();
         check(bridge.DeviceConfirmed && !bridge.SawInput && !bridge.SawHaptics,
             "device selection requires fresh in-game evidence");

@@ -33,6 +33,7 @@ static class Program
         if (!first) { MessageBox.Show("Haptic for SteamController or RiftPulse is already running. Check your taskbar.", "Haptic for SteamController"); return 0; }
         if (args is ["--preview", var path]) { using var preview = new Dashboard(true); preview.SavePreview(path); return 0; }
         if (args is ["--preview-audio", var file]) { using var demo=new Dashboard(true); demo.CheckAudio(file); return 0; }
+        if (args is ["--preview-detail", var detail]) { using var demo=new Dashboard(true); demo.OpenDetail(demo,detail); return 0; }
         if (args is ["--preview-setup", var folder]) { Dashboard.SetupPreviews(folder); return 0; }
         Application.Run(new Dashboard());
         return 0;
@@ -125,7 +126,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.10";
+        Text="Haptic for SteamController 1.11";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -183,6 +184,9 @@ sealed partial class Dashboard : Form
         var tuning=Card(310,278);
         LabelAt(tuning,"03   /   RESPONSE",18,16,215,23,9,Blue,true);
         mode=Choices(tuning,251,14,226);
+        rearDetail=ActionAt(tuning,"Rear detail…",251,9,226,36,false);
+        rearDetail.BackColor=Color.FromArgb(44,59,80);
+        rearDetail.Click+=(_,_)=>OpenDetail(this);
         mode.Items.AddRange(["Selective","Flight","Impacts only","Balanced","Immersive"]);
         info=LabelAt(tuning,"",18,47,460,26,9.5f,Muted);
         mode.SelectedIndexChanged+=(_,_)=>{
@@ -260,7 +264,7 @@ sealed partial class Dashboard : Form
     internal void CheckAudio(string? previewFile=null)
     {
         using var dialog=new Form { Text="FFXIV  /  DualSense diagnostics",BackColor=Bg,ForeColor=Ink,Font=Font,
-            ClientSize=new(556,575),StartPosition=FormStartPosition.CenterParent,
+            ClientSize=new(556,645),StartPosition=FormStartPosition.CenterParent,
             FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false };
         LabelAt(dialog,"Controller audio",20,10,345,44,17,Ink,true);
         var refresh=ActionAt(dialog,"Refresh",410,14,122,38,false);
@@ -269,33 +273,47 @@ sealed partial class Dashboard : Form
         var mapper=LabelAt(dialog,"",23,171,510,26,9.5f,Muted);
         LabelAt(dialog,"02   /   SIGNALS WHILE FFXIV HAS FOCUS",23,214,490,22,9,Blue,true);
         var signals=LabelAt(dialog,"",23,242,510,76,10,Mint);
+        var recent=LabelAt(dialog,"",23,320,510,30,10,Blue,true);
+        var peaks=LabelAt(dialog,"",23,351,510,30,10,Ink);
         var taps=new CheckBox { Text="Tap the matching grip on a game-enabled trigger pull",
-            ForeColor=Ink, Bounds=new(23,327,510,30),Checked=engine.Bridge?.TriggerTaps==true };
+            ForeColor=Ink, Bounds=new(23,397,510,30),Checked=engine.Bridge?.TriggerTaps==true };
         dialog.Controls.Add(taps);
-        var triggerHint=LabelAt(dialog,"Connect the bridge to test optional trigger cues.",23,327,510,30,9.5f,Muted);
+        var triggerHint=LabelAt(dialog,"Connect the bridge to test optional trigger cues.",23,397,510,30,9.5f,Muted);
         taps.CheckedChanged+=(_,_)=>{ if (engine.Bridge is {} b) b.TriggerTaps=taps.Checked; };
-        LabelAt(dialog,"Keep your normal speakers as default. Enable the controller playback device. Choose Quadraphonic if offered and check rear balance. Let FFXIV see the Sony device directly. Keep Steam Input for the Valve controller.",23,365,506,100,9.5f,Muted);
-        var reset=ActionAt(dialog,"Clear signals",23,479,155,39,false);
-        var sound=ActionAt(dialog,"Windows Sound",189,479,178,39,false);
-        var done=ActionAt(dialog,"Done",378,479,154,39,true);
-        var note=LabelAt(dialog,"Clear signals, try one action in FFXIV, then check here again.",23,526,510,30,9,Muted);
+        LabelAt(dialog,"Keep your normal speakers as default. Enable the controller playback device. Choose Quadraphonic if offered and check rear balance. Let FFXIV see the Sony device directly. Keep Steam Input for the Valve controller.",23,435,506,100,9.5f,Muted);
+        var reset=ActionAt(dialog,"Clear signals",23,549,155,39,false);
+        var sound=ActionAt(dialog,"Windows Sound",189,549,178,39,false);
+        var done=ActionAt(dialog,"Done",378,549,154,39,true);
+        var note=LabelAt(dialog,"",23,596,510,30,9,Muted);
+        bool? wasConnected=null;
         done.DialogResult=DialogResult.OK;
         dialog.CancelButton=done;
         void ShowSignals()
         {
             var b=engine.Bridge;
             bool connected=b?.Connected==true;
+            if (wasConnected!=connected)
+            {
+                wasConnected=connected;
+                note.Text=connected ? "Clear signals, try one action in FFXIV, then check here again." :
+                    "Click Refresh after changing Windows playback settings.";
+            }
             triggerHint.Text=connected ? "Clean signal is on. Trigger taps are disabled." :
                 "Connect the bridge to test optional trigger cues.";
             triggerHint.Visible=!connected || engine.Tune.Clean;
             taps.Visible=connected && !engine.Tune.Clean;
             reset.Visible=connected;
+            peaks.Visible=connected;
             if (b?.Connected!=true)
             {
                 signals.Text=b?.Status ?? "Choose Final Fantasy XIV only and connect DualSense beta.\r\nRegular audio mode uses the stereo game mix.";
+                recent.Text="Connect the beta to see rear levels and signal timing.";
                 return;
             }
             var seen=b.Seen;
+            var history=b.History;
+            recent.Text=history.Activity(Environment.TickCount64)+"    /    Rear peaks";
+            peaks.Text=history.Peaks(engine.Tune.RearFloor);
             string Mark(Observed flag)=>(seen&flag)!=0 ? "yes" : "—";
             signals.Text=$"Audio stream   {Mark(Observed.Frames)}      Speaker audio   {Mark(Observed.Front)}\r\n"+
                 $"Rear left   {Mark(Observed.Left)}      Rear right   {Mark(Observed.Right)}      Rumble   {Mark(Observed.Rumble)}\r\n"+
@@ -549,9 +567,10 @@ sealed partial class Dashboard : Form
         {
             source.Text=!bridge.Connected ? bridge.Status : Controller.SonyHid ?
                 (bridge.DeviceConfirmed ? "FFXIV device confirmed by player" : "Select Wireless Controller in FFXIV") : "VIIPER linked  •  Waiting for Windows USB/IP";
-            info.Text=engine.Tune.Clean ? (bridge.SawHaptics ? "Clean signal   •   Rear haptics received" : "Clean signal   •   Waiting for rear haptics") :
-                "This session    •    Haptic audio "+(bridge.SawHaptics?"received":"—")+
-                "    /    Rumble "+(bridge.SawRumble?"received":"—");
+            rearDetail.Text=engine.Tune.Enhanced ? "Rear detail   •   On…" : "Rear detail…";
+            info.Text=!bridge.Connected ? "Waiting for the virtual controller" :
+                bridge.History.Activity(Environment.TickCount64)+(engine.Tune.Clean ? "   •   Clean signal" :
+                bridge.SawRumble ? "   •   Rumble seen" : "");
             linked.Text=bridge.SawInput ? "Steam Controller input received" :
                 engine.GamePid==0 ? "Waiting for FFXIV" : !inGame ? "Focus FFXIV for controller input" : "Waiting for controller input";
         }
