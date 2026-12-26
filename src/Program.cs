@@ -477,7 +477,7 @@ sealed partial class Dashboard : Form
         if (saved.Length>3) preferred=saved[3];
         clicks.Checked=saved.Length>4 && saved[4]=="1";
         engine.Rules=ReadRules(saved);
-        engine.Trackpads=PadPair.Preference(saved.Skip(6));
+        engine.Mapping=PadMapping.Restore(saved.Skip(6));
         launcher=FfxivLauncher.Restore(saved.Skip(6).ToArray());
         launcherName.Text=launcher.Name;
         scope.SelectedIndex=(int)engine.Rules.Scope;
@@ -499,7 +499,7 @@ sealed partial class Dashboard : Form
         {
             Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
             string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Tune.AudioGain.ToString(),preferred,clicks.Checked?"1":"0"];
-            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads)
+            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Concat(engine.Mapping.Lines())
                 .Concat(engine.Tune.Lines()).Concat(launcher.Lines()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

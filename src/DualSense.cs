@@ -78,14 +78,15 @@ sealed class DualSenseBridge : IDisposable
     readonly Task session;
     readonly byte[] latest=new byte[InputSize];
     TouchMapper mapper;
-    PadRoute padRoute;
-    public PadRoute PadRoute
+    PadMapping mapping=new(PadRoute.Steam,PadRoute.Split);
+    public PadMapping Mapping
     {
         set
         {
             lock (latest)
             {
-                padRoute=value;
+                mapping=value;
+                mapper=default;
                 mapper.Apply(default,latest);
             }
         }
@@ -161,10 +162,10 @@ sealed class DualSenseBridge : IDisposable
         if (!Encode(raw,state)) return;
         lock (latest)
         {
-            if (padRoute!=PadRoute.Steam)
+            if (mapping.Touches!=PadRoute.Steam)
             {
                 PadPair.TryRead(raw,out var pads);
-                mapper.Apply(pads.Routed(padRoute),state);
+                mapper.Apply(pads.Routed(mapping),state);
             }
             bool update=now-lastInput>=120 || !state.SequenceEqual(latest);
             state.CopyTo(latest);

@@ -15,6 +15,16 @@ static class BridgeChecks
             "missing and invalid pad preferences default to Steam Input");
         foreach (PadRoute mode in Enum.GetValues<PadRoute>())
             check(PadPair.Preference(["1|game.exe","trackpads="+mode])==mode,"save and restore "+mode+" routing");
+        check(PadMapping.Restore(["trackpads=Split"])==new PadMapping(PadRoute.Split,PadRoute.Split),
+            "legacy split profiles keep both clicks");
+        check(PadMapping.Restore(["trackpads=Split","padClicks=invalid"]).Clicks==PadRoute.Steam,
+            "invalid click preference keeps touches without adding a click");
+        foreach (var touches in Enum.GetValues<PadRoute>())
+        foreach (var clicks in Enum.GetValues<PadRoute>())
+        {
+            var map=new PadMapping(touches,clicks);
+            check(PadMapping.Restore(map.Lines())==map,"save and restore touches "+touches+" and click mask "+clicks);
+        }
         byte[] raw=new byte[64],frame=new byte[33];
         foreach (byte id in new byte[]{0x42,0x45,0x47})
         {
@@ -47,11 +57,36 @@ static class BridgeChecks
             check(frame[15]==1 && frame[20]==1 && frame[11]==127,"adding a finger keeps the first contact stable");
             mapper.Apply(default,frame);
             check(frame[11..21].All(x=>x==0) && frame[6]==0,"lifting both pads clears all touch fields");
+            int verified=0;
+            foreach (PadRoute touches in Enum.GetValues<PadRoute>())
+            foreach (PadRoute clicks in Enum.GetValues<PadRoute>())
+            foreach (PadRoute pressed in Enum.GetValues<PadRoute>())
+            {
+                uint flags=0x02200041u | ((pressed&PadRoute.Left)!=0?0x04000000u:0u)
+                    | ((pressed&PadRoute.Right)!=0?0x00400000u:0u);
+                BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),flags);
+                if (!PadPair.TryRead(raw,out var both) || !DualSenseBridge.Encode(raw,frame)) throw new Exception("pad packet");
+                var filtered=both.Routed(new PadMapping(touches,clicks));
+                mapper=default;
+                mapper.Apply(filtered,frame);
+                if (both.Buttons!=0x41 || frame[4]!=32 || frame[5]!=0x10 ||
+                    frame[6]!=((touches&clicks&pressed)!=0?2:0) ||
+                    filtered.Left.Down!=((touches&PadRoute.Left)!=0) || filtered.Right.Down!=((touches&PadRoute.Right)!=0) ||
+                    filtered.Left.Click!=((touches&clicks&pressed&PadRoute.Left)!=0) ||
+                    filtered.Right.Click!=((touches&clicks&pressed&PadRoute.Right)!=0))
+                    throw new Exception($"routing mismatch {id:X2} {touches} {clicks} {pressed}");
+                verified++;
+            }
+            check(verified==64,$"all 64 touch, click and press combinations preserve View and A for {id:X2}");
         }
         Array.Clear(raw);
         raw[0]=0x42; raw[5]=4;
-        check(PadPair.TryRead(raw,out var press) && press.Left==new PadPoint(true,true,480,540) &&
+        check(PadPair.TryRead(raw,out var press) && press.Left==new PadPoint(true,true,480,540,true) &&
             !press.Right.Down,"left physical click alone supplies a centered left contact");
+        check(press.Routed(new PadMapping(PadRoute.Split,PadRoute.Steam))==default,
+            "Touch Only never creates a touch from a click-only packet");
+        check(press.Buttons==0 && PadPair.ButtonNames(0x40)=="View / Select" && PadPair.ButtonNames(0)=="None",
+            "ordinary View input distinguished from trackpad clicks");
         raw[0]=0x43;
         check(!PadPair.TryRead(raw,out _),"battery packets cannot create touches");
     }
@@ -288,6 +323,20 @@ static class BridgeChecks
         do { await control.ReadExactlyAsync(frame,token); } while (frame[15]==0);
         check(frame[6]==2 && frame[20]==1 && BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(16))==1440,
             "live bridge sends a click and two independent touch coordinates");
+        engine.Mapping=new(PadRoute.Split,PadRoute.Steam);
+        bridge.Submit(touching,Environment.TickCount64);
+        do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=0 || frame[20]==0);
+        check(frame[15]==1 && frame[4]==state[4],"Touch Only releases a held click while retaining both contacts and face buttons");
+        engine.Mapping=new(PadRoute.Split,PadRoute.Right);
+        touching[4]|=0x40;
+        bridge.Submit(touching,Environment.TickCount64);
+        do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=2);
+        check(frame[15]==1 && frame[20]==1,"right click allowed with left click disabled");
+        touching[4]&=0xbf;
+        bridge.Submit(touching,Environment.TickCount64);
+        do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=0 || frame[20]==0);
+        check(frame[15]==1,"release right click while left pad remains pressed");
+        engine.Mapping=new(PadRoute.Split,PadRoute.Split);
         engine.Trackpads=PadRoute.Right;
         bridge.Submit(touching,Environment.TickCount64);
         do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=0 || frame[15]==0);

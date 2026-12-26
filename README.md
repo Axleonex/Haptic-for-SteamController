@@ -132,13 +132,19 @@ Open **Trackpads** from the main window or Guided setup. You can test your contr
 | **Hybrid** with left selected | Left half of virtual touchpad | Steam layout |
 | **Hybrid** with right selected | Steam layout | Right half of virtual touchpad |
 
-1. Keep the tester in focus. Slide a finger on each pad. Check that a dot follows each finger and a ring appears on a press. Lift both fingers to see **Idle**. If no dots appear, check your controller or Puck slot and try USB.
-2. Pick a mode and click **Save**. For Hybrid, also choose the pad to send to DualSense. Haptic remembers your choice.
+**If the right pad acts like Select**, start with **Use Steam Input → Save**. Keep Steam Input on for the Valve controller. Check the layout on the Steam Library entry you launch, including a separate XIVLauncher entry. Haptic cannot transfer Steam remaps to the virtual pad or force FFXIV to accept a second gamepad.
+
+1. Keep the tester in focus. A dot follows a touch. A ring indicates a physical press. **Physical buttons** shows separate buttons such as **View / Select**. **Last** keeps a brief press visible after release. If no dots appear, check your controller or Puck slot and try USB.
+2. To keep virtual touches, choose **Split DualSense Touchpad**. Clear **Send right click** to keep left clicks and right swipes. **Touch Only** clears both click boxes. In **Hybrid**, only the selected pad can send a click. Press the right pad with its click off. Expect **Pressed** with **Virtual click preview · None**. Click **Save** to apply. Older profiles keep their previous click behavior.
 3. Save a copy of your FFXIV Steam layout. For Split or Hybrid, clear conflicting Steam touch and click bindings on the forwarded pads. A mouse movement or click during a touch, or a running remapper, can trigger a warning. Haptic cannot detect every duplicate or suppress Steam bindings.
 4. Connect the beta, select **Wireless Controller** in FFXIV, then test one press per side and both fingers together. The [virtual DualSense](https://github.com/Alia5/VIIPER/blob/v0.10.3/docs/devices/dualsense.md) has two touch points and one shared click button. FFXIV decides whether a left and right press do different things. The preview shows physical input and your proposed mapping.
 5. To undo, click **Use Steam Input → Save** and restore your original Steam layout.
 
-![Example showing a left touch and a right press in the split touchpad tester](docs/trackpads.png)
+![Right pad physically pressed with only the left click enabled](docs/trackpads.png)
+
+**Why does a wired controller say Wireless Controller?** The tester shows the physical Valve connection separately from the virtual USB device. [VIIPER’s USB descriptor](https://github.com/Alia5/VIIPER/blob/v0.10.3/device/dualsense/full/descriptor.go) includes “Wireless Controller” in the product name. Plugging in the Valve controller need not change that name. Check the physical line for USB cable or Steam Puck. For a comparison, use the same action and check rear activity under **Check audio** on each connection.
+
+**Overlay test** opens a manual comparison guide. Save the same Haptic and Steam layout for both runs. Exit FFXIV, change only the Steam Overlay setting for the entry you launch, then restart and test a swipe and a press on each pad. Compare Overlay on and off, then restore the original setting. Haptic does not change Steam settings.
 
 ### Checking the four-channel path
 

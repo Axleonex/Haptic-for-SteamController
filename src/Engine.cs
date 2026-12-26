@@ -131,11 +131,16 @@ sealed class Engine : IDisposable
     readonly GameSelection games=new();
     public volatile GameRules Rules=GameRules.Default;
     public volatile DualSenseBridge? Bridge;
-    PadRoute trackpads;
+    PadMapping mapping=new(PadRoute.Steam,PadRoute.Split);
+    public PadMapping Mapping
+    {
+        get=>mapping;
+        set { mapping=value; if (Bridge is {} active) active.Mapping=value; }
+    }
     public PadRoute Trackpads
     {
-        get=>trackpads;
-        set { trackpads=value; if (Bridge is {} active) active.PadRoute=value; }
+        get=>mapping.Touches;
+        set=>Mapping=mapping with {Touches=value};
     }
     volatile int bridgePid;
     public volatile string LastGame="";
@@ -169,7 +174,7 @@ sealed class Engine : IDisposable
         }
         else if (Rules.Scope==GameScope.Ffxiv)
             Bridge=new DualSenseBridge(()=>Selected!=null && Rules.Scope==GameScope.Ffxiv &&
-                bridgePid>0 && inFocus(bridgePid),port) { PadRoute=trackpads };
+                bridgePid>0 && inFocus(bridgePid),port) { Mapping=mapping };
     }
     public void CancelTest()
     {
