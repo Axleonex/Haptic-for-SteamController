@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.9.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.10.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.9.0/Haptic-for-SteamController-1.9.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.9.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.10.0/Haptic-for-SteamController-1.10.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.10.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -22,9 +22,33 @@ Regular audio mode works without extra drivers. The optional [FFXIV DualSense be
 
 ![Haptic for SteamController with the Active for selector, grip controls and effects preview](docs/haptic.png)
 
+## Choose your FFXIV launcher
+
+Under **Active for**, select **Final Fantasy XIV only**. Click **Launcher…** beside **Play FFXIV**, choose how you normally start the game and click **Save**. The name above the buttons shows your selection. Saving does not start the game.
+
+| How you normally play | Choose |
+| --- | --- |
+| You click Final Fantasy XIV in Steam, including when its launch options open XIVLauncher | **Steam** (default). Haptic uses the same Steam entry. |
+| You have a separate XIVLauncher entry in your Steam Library | **XIVLauncher via Steam**. Import its desktop shortcut once using the steps below. |
+| You open XIVLauncher directly in Windows | **XIVLauncher**. Haptic looks in the standard Windows installation folders. |
+| You use another launcher or a portable copy of XIVLauncher | **Custom**. Browse to a trusted local launcher `.exe`. This opens the file directly without extra arguments. |
+
+### Use a separate Steam shortcut
+
+1. In Steam, right-click **XIVLauncher** in your Library and choose **Manage → Add desktop shortcut**. If you already have a shortcut created by Steam, use that one.
+2. In Haptic, choose **Launcher… → XIVLauncher via Steam → Browse…**. Select the XIVLauncher desktop shortcut (`.url`). Windows may hide its extension.
+3. Click **Save**. Haptic keeps the numeric Steam game ID. You can remove the desktop shortcut afterwards. If you delete and re-add the Steam Library entry, import its new shortcut.
+4. If using the **FFXIV DualSense beta**, connect the bridge before opening the game. Click **Play FFXIV** on the dashboard or in Guided setup. You can also start the game yourself.
+
+![The XIVLauncher via Steam option and Browse button](docs/launcher.png)
+
+**Waiting for FFXIV** is expected during launcher sign-in. Haptic detects the running game client. If Steam opens the wrong entry, double-check which shortcut you imported and try it directly from your Library. If the direct launcher moved, choose **Custom** and select the new file. To undo, choose **Steam → Save**.
+
+Haptic leaves your Steam launch options, controller layouts and trackpad settings alone. For Steam service accounts, sign in to Steam first. See the [XIVLauncher FAQ](https://goatcorp.github.io/faq/xl_troubleshooting.html) for Steam account and overlay setup. These launcher routes were checked with simulated installations and shortcut files. In-game Steam Overlay and controller behavior still need testing.
+
 ## Tune while playing
 
-In v1.9.0, **Sensitivity** works in both Game audio and the FFXIV DualSense beta. Move the sliders at any time. In the beta, switch back to FFXIV to feel the change. To keep the game in focus, open **Live tuning**, check **Enable shortcuts while the game has focus**, click **Done** and minimize Haptic.
+**Sensitivity** works in both Game audio and the FFXIV DualSense beta. Move the sliders at any time. In the beta, switch back to FFXIV to feel the change. To keep the game in focus, open **Live tuning**, check **Enable shortcuts while the game has focus**, click **Done** and minimize Haptic.
 
 Hold **Ctrl + Shift** and tap one key per step.
 
@@ -54,7 +78,7 @@ Green indicates a passed check. Yellow means a check needs attention. Red identi
 
 | Active for | Behavior |
 | --- | --- |
-| **Final Fantasy XIV only** | Default. Waits for the FFXIV game client, including the non-Steam edition. Keeps the original background behavior. **Play FFXIV** opens the Steam edition. |
+| **Final Fantasy XIV only** | Default. Waits for the FFXIV game client, including the non-Steam edition. Keeps the original background behavior. **Play FFXIV** opens your saved launcher. Steam is the default. |
 | **Any game** | Follows the focused game using local Steam or Epic install records, FFXIV detection and your additional games. |
 | **PlayStation PC only** | Follows the focused game if it matches the built-in PlayStation Publishing list or you have checked it in **Game list**. |
 
@@ -151,11 +175,11 @@ While the game has focus and Windows supplies the selected controller's reports,
 
 Haptic first tries [Windows process loopback](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/) for the selected game process and its children. On Windows 10, if Windows cannot open that stream, Haptic looks for an active [audio session owned by the game](https://learn.microsoft.com/en-us/windows/win32/api/audiopolicy/nf-audiopolicy-iaudiosessioncontrol2-getprocessid) on the default playback device. It skips sessions shared by different processes. A game that plays audio through a separate helper process may have no feedback in this mode.
 
-Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in compatibility mode. It writes [Triton rumble reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c) through a shared HID handle. A shared Raw Input subscription uses [Steam Controller axes](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/steam/controller_structs.h) only when needed. It never opens a microphone, saves audio or controller reports, or falls back to desktop-wide capture. The selected mode and manual executable paths are saved locally in %LOCALAPPDATA%\Haptic for SteamController\preferences.txt. Earlier RiftPulse tuning settings are imported on first launch.
+Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in compatibility mode. It writes [Triton rumble reports](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/SDL_hidapi_steam_triton.c) through a shared HID handle. A shared Raw Input subscription uses [Steam Controller axes](https://github.com/libsdl-org/SDL/blob/main/src/joystick/hidapi/steam/controller_structs.h) only when needed. It never opens a microphone, saves audio or controller reports, or falls back to desktop-wide capture. The launcher selection, Steam shortcut ID, selected mode and manual executable paths are saved locally in %LOCALAPPDATA%\Haptic for SteamController\preferences.txt. Earlier RiftPulse tuning settings are imported on first launch.
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.9.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.10.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 

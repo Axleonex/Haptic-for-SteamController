@@ -3,8 +3,8 @@
 param([string]$Compiler, [string]$PortableZip, [string]$OutputDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = '1.9.0'
-$expected = 'ED467507C6579933CB7811A37FD2A2C3586FAAA7F6B4821DC66B83CD6F7C8F2D'
+$version = '1.10.0'
+$expected = '15F481DDB0528F8A4B85DC1F352B212A13489C8C1705AC87F60BAE5E2CE5158B'
 if (!$PortableZip) { $PortableZip = Join-Path $root "releases\Haptic-for-SteamController-$version-win-x64.zip" }
 if (!$OutputDir) { $OutputDir = Join-Path $root 'releases' }
 if (!$Compiler) {

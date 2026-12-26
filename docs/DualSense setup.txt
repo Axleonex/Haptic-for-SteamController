@@ -30,7 +30,7 @@ Use Guided setup
 1. Connect the Valve controller. Press Test grips and select I felt both only if you felt the left grip and then the right. If you felt just one, choose Test again or Fix problems.
 2. If USB/IP is missing, choose Open driver page. Under Assets, select the x64 installer. After installation, restart Windows if prompted. Reopen Guided setup and select the beta. If you already use another compatible USB/IP client and have the server running, Try existing driver lets you continue.
 3. Haptic checks local ports 43242 and 3242. If you see a supported version and port, continue to Connect. Otherwise exit any unused VIIPER tray copy. If VIIPER is missing, select Get VIIPER and download viiper-windows-amd64.exe for v0.10.3. Choose Start server, select the official server file (viiper-windows-amd64.exe or viiper.exe) and confirm. Haptic checks its SHA-256 against the official Windows x64 release. The server runs separately and stays open when Haptic closes. Exit it from the Windows system tray after playing.
-4. Choose Connect. This switches Active for to Final Fantasy XIV only. The app checks Windows playback automatically and shows what to fix. Launch FFXIV from Steam or use your usual launcher. Open System Configuration > Gamepad Settings > Device. Choose Wireless Controller or DualSense. Enable DualSense / DUALSHOCK 4 functionality and apply. Return to the guide and click I selected it. This clears earlier signals. Switch back to FFXIV and move or jump. Ready to play requires fresh input and a rear haptic signal. If Windows hides the rear levels, both channels must register.
+4. Choose Connect. This switches Active for to Final Fantasy XIV only. The app checks Windows playback automatically and shows what to fix. Choose Launcher if needed, then Play FFXIV. You can also open your usual launcher yourself. Open System Configuration > Gamepad Settings > Device. Choose Wireless Controller or DualSense. Enable DualSense / DUALSHOCK 4 functionality and apply. Return to the guide and click I selected it. This clears earlier signals. Switch back to FFXIV and move or jump. Ready to play requires fresh input and a rear haptic signal. If Windows hides the rear levels, both channels must register.
 
 Manual alternative for an existing installation
 
@@ -101,6 +101,15 @@ Start at 100% sensitivity, 40% grip strength and 0% noise floor. Raise Noise flo
 Open Live tuning, enable shortcuts and click Done. With FFXIV focused, hold Ctrl + Shift and tap F5/F6 to lower/raise sensitivity, F7/F8 for grip strength or F9/F10 for noise floor. If Key busy appears, open Live tuning for details. Reset sliders restores the starting values. When using the sliders directly, return to FFXIV to feel changes.
 
 Clean signal (rear audio only) skips ordinary rumble and turns off trigger cues. Expect silence if only rumble or front speaker signals arrive. Check rear activity in Check audio. Uncheck Clean signal to restore fallback rumble. Enable trigger cues again separately if wanted.
+
+Choosing a launcher
+
+On the main window, select Final Fantasy XIV only and click Launcher. Guided setup also offers Launcher when it is time to start FFXIV. Click Save to remember the choice. Connect the bridge before clicking Play FFXIV.
+
+Steam opens the FFXIV Library entry, including its existing launch options. Leave this selected if that entry already starts XIVLauncher.
+XIVLauncher opens the detected Windows installation directly. Choose Custom to browse for a trusted local launcher .exe if it is installed elsewhere.
+XIVLauncher via Steam is for a separate Steam Library entry. Right-click XIVLauncher in Steam and choose Manage > Add desktop shortcut. In Haptic click Browse, choose that .url file and click Save. Haptic remembers its Steam ID. If the Steam entry changes, import its new shortcut.
+For Steam service accounts, sign in to Steam first. Waiting for FFXIV during launcher sign-in is normal. If the wrong launcher opens, check your selection or launch manually. Haptic does not edit Steam Input or your trackpad bindings.
 
 Return to your original setup
 

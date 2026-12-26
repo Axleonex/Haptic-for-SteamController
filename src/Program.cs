@@ -125,7 +125,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.9";
+        Text="Haptic for SteamController 1.10";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -140,26 +140,27 @@ sealed partial class Dashboard : Form
         var setup=ActionAt(this,"Guided setup",380,23,140,42,false);
         setup.Click+=(_,_)=>OpenSetup(engine.Bridge!=null);
         var connection=Card(86,212);
-        LabelAt(connection,"01   /   ACTIVE FOR",18,6,290,21,9,Blue,true);
-        scope=Choices(connection,18,30,294);
+        LabelAt(connection,"01   /   ACTIVE FOR",18,6,207,21,9,Blue,true);
+        scope=Choices(connection,18,30,209);
         scope.Items.AddRange(["Final Fantasy XIV only","Any game","PlayStation PC only"]);
-        gameButton=ActionAt(connection,"Play FFXIV",325,25,152,36,false);
+        launcherName=LabelAt(connection,"Steam",236,3,241,21,9,Blue,true);
+        launcherButton=ActionAt(connection,"Launcher…",236,25,116,36,false);
+        launcherButton.BackColor=Color.FromArgb(44,59,80);
+        launcherButton.Click+=(_,_)=>ShowLauncher(this);
+        gameButton=ActionAt(connection,"Play FFXIV",361,25,116,36,false);
         gameButton.BackColor=Color.FromArgb(44,59,80);
         scope.SelectedIndexChanged+=(_,_)=>{
             if (scope.SelectedIndex<0) return;
             engine.Rules=engine.Rules with { Scope=(GameScope)scope.SelectedIndex };
             engine.LastGame="";
             engine.CancelTest();
+            launcherName.Visible=launcherButton.Visible=scope.SelectedIndex==0;
+            scope.Width=scope.SelectedIndex==0 ? launcherButton.Left-scope.Left-9 : gameButton.Left-scope.Left-9;
             gameButton.Text=scope.SelectedIndex==0?"Play FFXIV":"Game list...";
         };
         gameButton.Click+=(_,_)=>{
             if (scope.SelectedIndex!=0) { EditGames(); return; }
-            try
-            {
-                if (Engine.GameId()!=0) { MessageBox.Show(this,"FFXIV is already running.",Text); return; }
-                Process.Start(new ProcessStartInfo("steam://rungameid/39210") { UseShellExecute=true });
-            }
-            catch (Exception) { MessageBox.Show(this,"Open FFXIV from your usual launcher. The app will detect the game.",Text); }
+            PlayFfxiv(this);
         };
         source=LabelAt(connection,"Waiting for a controller",18,64,460,24,10,Ink);
         level=new Bar(connection,19,94,457,6,Blue);
@@ -376,6 +377,7 @@ sealed partial class Dashboard : Form
             throw new Exception("Bridge must start disabled");
         TrackpadWindow.Check(form.engine,log);
         form.CheckTuning(log);
+        LauncherWindow.Check(log);
         log.Add("PASS  bridge is opt-in even with stored preferences");
         using var guide=new StreamReader(typeof(Dashboard).Assembly.GetManifestResourceStream("DualSenseGuide")!);
         string steps=guide.ReadToEnd();
@@ -383,12 +385,12 @@ sealed partial class Dashboard : Form
             throw new Exception("Embedded setup guide missing");
         log.Add("PASS  embedded guide includes local connection and rollback instructions");
         form.scope.SelectedIndex=1;
-        if (form.engine.Rules.Scope!=GameScope.Any || !form.gameButton.Text.StartsWith("Game list"))
+        if (form.engine.Rules.Scope!=GameScope.Any || !form.gameButton.Text.StartsWith("Game list") || form.launcherButton.Visible)
             throw new Exception("Any game selection not applied");
         form.scope.SelectedIndex=2;
         if (form.engine.Rules.Scope!=GameScope.PlayStation) throw new Exception("PlayStation selection not applied");
         form.scope.SelectedIndex=0;
-        if (form.engine.Rules.Scope!=GameScope.Ffxiv || form.gameButton.Text!="Play FFXIV")
+        if (form.engine.Rules.Scope!=GameScope.Ffxiv || form.gameButton.Text!="Play FFXIV" || !form.launcherButton.Visible)
             throw new Exception("FFXIV launch button not restored");
         log.Add("PASS  all three UI choices switch the active filter");
         form.monitor.Watch(form.Handle,endpoint.Path,form.engine.Hints);
@@ -476,6 +478,8 @@ sealed partial class Dashboard : Form
         clicks.Checked=saved.Length>4 && saved[4]=="1";
         engine.Rules=ReadRules(saved);
         engine.Trackpads=PadPair.Preference(saved.Skip(6));
+        launcher=FfxivLauncher.Restore(saved.Skip(6).ToArray());
+        launcherName.Text=launcher.Name;
         scope.SelectedIndex=(int)engine.Rules.Scope;
     }
     internal static GameRules ReadRules(string[] settings)
@@ -495,7 +499,8 @@ sealed partial class Dashboard : Form
         {
             Directory.CreateDirectory(Path.GetDirectoryName(prefs)!);
             string[] values=[engine.Profile.ToString(),engine.Strength.ToString(),engine.Tune.AudioGain.ToString(),preferred,clicks.Checked?"1":"0"];
-            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads).Concat(engine.Tune.Lines()));
+            File.WriteAllLines(prefs,values.Concat(RuleLines(engine.Rules)).Append("trackpads="+engine.Trackpads)
+                .Concat(engine.Tune.Lines()).Concat(launcher.Lines()));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

@@ -163,7 +163,7 @@ static class SetupGuide
             };
             return new(SetupAction.Sound,"Check controller playback",reason,"Windows Sound",sound);
         }
-        if (!s.Game) return new(SetupAction.Game,"Launch Final Fantasy XIV","Start FFXIV through Steam or your usual launcher. In Gamepad Settings, select Wireless Controller or DualSense under Device.","Play on Steam",routing);
+        if (!s.Game) return new(SetupAction.Game,"Launch Final Fantasy XIV","Use Play FFXIV or open your usual launcher. In Gamepad Settings, select Wireless Controller or DualSense under Device.","Play FFXIV","Choose Launcher for XIVLauncher or a separate Steam shortcut. Haptic waits for the game client after sign-in. "+routing);
         if (!s.DeviceConfirmed) return new(SetupAction.SelectDevice,"Select Wireless Controller",
             "In FFXIV, open System Configuration → Gamepad Settings → Device. Choose Wireless Controller or DualSense. Enable DualSense / DUALSHOCK 4 functionality and apply.","I selected it",routing);
         if (!quad || !game) return new(SetupAction.Wait,"Try a step or landing",
@@ -201,6 +201,16 @@ sealed partial class Dashboard
         Save("unsupported",beta with {Server=new(3242,"0.9.0")});
         beta=beta with {Server=new(3242,"0.10.3"),Linked=true,Sony=true};
         Save("sound",beta with {Playback=new("Stereo • choose Quadraphonic if available  (48000 Hz)",PlaybackState.WrongLayout)});
+        parent.launcher=new(LaunchMode.SteamShortcut);
+        Save("launch",beta with {Playback=new("Quadraphonic",PlaybackState.Quad)});
+        using var launcherDialog=new LauncherWindow(parent.launcher);
+        launcherDialog.Show();
+        using (var image=new Bitmap(launcherDialog.Width,launcherDialog.Height))
+        {
+            launcherDialog.DrawToBitmap(image,new(0,0,image.Width,image.Height));
+            image.Save(Path.Combine(folder,"launcher.png"),System.Drawing.Imaging.ImageFormat.Png);
+        }
+        launcherDialog.Close();
         beta=beta with {Input=true,Game=true,Left=true,Right=true,Playback=new("Quadraphonic",PlaybackState.Quad)};
         Save("select",beta);
         Save("verified",beta with {DeviceConfirmed=true});
@@ -389,13 +399,14 @@ sealed partial class Dashboard
             }
             title.Text=step.Title;
             title.ForeColor=step.Action==SetupAction.Done?Good:Ink;
-            detail.Text=step.Detail;
+            detail.Text=step.Action==SetupAction.Game ? $"Launcher: {owner.launcher.Name}. "+step.Detail : step.Detail;
             main.Text=step.Button;
             main.Visible=step.Button.Length>0 && !launching;
             alternative.Text=step.Action switch {
                 SetupAction.Start=>"Get VIIPER", SetupAction.Confirm=>"Test again",
                 SetupAction.Done=>"Test again", SetupAction.Install=>state.Server?.Supported==true?"Try existing driver":"Check again",
                 SetupAction.SelectDevice=>"Only Xbox?",
+                SetupAction.Game=>"Launcher…",
                 _=>state.Beta?"Setup steps":""
             };
             alternative.Visible=alternative.Text.Length>0;
@@ -425,6 +436,7 @@ sealed partial class Dashboard
                         case SetupAction.Start: Browse(SetupGuide.ServerUrl); break;
                         case SetupAction.Install: tryExisting=server?.Supported==true; nextScan=0; break;
                         case SetupAction.SelectDevice: Fix(); break;
+                        case SetupAction.Game: owner.ShowLauncher(this); break;
                         default: ShowGuide(); break;
                     }
                 }
@@ -450,7 +462,7 @@ sealed partial class Dashboard
                     case SetupAction.Sound:
                         Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"control.exe"),"mmsys.cpl,,0") {UseShellExecute=false});
                         break;
-                    case SetupAction.Game: owner.gameButton.PerformClick(); break;
+                    case SetupAction.Game: owner.PlayFfxiv(this); break;
                     case SetupAction.SelectDevice:
                         if (engine.GamePid>0 && engine.Bridge is {Connected:true} bridge) bridge.ConfirmDevice();
                         break;
@@ -507,6 +519,13 @@ sealed partial class Dashboard
             Volatile.Write(ref present,1);
             engine.Rescan();
             Wait(SetupAction.Test,"reconnect requires a new grip test");
+            dashboard.launcher=new(LaunchMode.SteamShortcut,"12345");
+            form.Render(new SetupFacts {Controller="USB simulated",Open=true,Confirmed=true,Beta=true,
+                Driver=true,Server=new(3242,"0.10.3"),Linked=true,Sony=true,Playback=new("Quadraphonic",PlaybackState.Quad)});
+            if (form.step?.Action!=SetupAction.Game || form.main.Text!="Play FFXIV" ||
+                !form.detail.Text.Contains("XIVLauncher via Steam") || !form.alternative.Text.StartsWith("Launcher"))
+                throw new Exception("Guided setup lost the preferred launcher");
+            log.Add("PASS  Guided setup shows the selected launcher and offers a change before starting the game");
             form.Close();
             dashboard.Close();
             pipe.Dispose();

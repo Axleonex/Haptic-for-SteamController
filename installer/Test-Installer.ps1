@@ -4,7 +4,7 @@
 param([Parameter(Mandatory)][string]$TestRoot, [string]$SetupFile)
 $ErrorActionPreference = 'Stop'
 $name = 'Haptic for SteamController'
-$version = '1.9.0'
+$version = '1.10.0'
 if (!$SetupFile) {
     $SetupFile = Join-Path (Split-Path -Parent $PSScriptRoot) "releases\Haptic-for-SteamController-$version-Setup-x64.exe"
 }
