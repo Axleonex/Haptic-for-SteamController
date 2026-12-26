@@ -216,6 +216,8 @@ sealed partial class Dashboard
         Save("verified",beta with {DeviceConfirmed=true});
         using var pads=new TrackpadWindow(engine,true);
         pads.Preview(Path.Combine(folder,"trackpads.png"));
+        using var dpad=new TrackpadWindow(engine,true);
+        dpad.Preview(Path.Combine(folder,"dpad.png"),true);
     }
     SetupWindow? wizard;
     void OpenSetup(bool beta)

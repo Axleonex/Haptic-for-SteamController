@@ -126,7 +126,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.11";
+        Text="Haptic for SteamController 1.12";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);

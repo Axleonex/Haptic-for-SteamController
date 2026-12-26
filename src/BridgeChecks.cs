@@ -8,8 +8,78 @@ namespace HapticForSteamController;
 
 static class BridgeChecks
 {
+    static void Directions(Action<bool,string> check)
+    {
+        check(PadMapping.Restore(["trackpads=Right","rightDpad=Unknown"]).Direction==RightMode.Off &&
+            PadMapping.Restore(["trackpads=Split","rightDpad=Hold"]).Touches==PadRoute.Left,
+            "unrecognized directional settings stay off and a right pad cannot route both ways");
+        var center=new PadPoint(true,false,480,540);
+        foreach (RightMode mode in new[]{RightMode.Hold,RightMode.Swipe})
+        {
+            foreach (PadRoute left in new[]{PadRoute.Steam,PadRoute.Left})
+            foreach (PadRoute clicks in Enum.GetValues<PadRoute>())
+            {
+                var map=new PadMapping(left,clicks,mode);
+                check(PadMapping.Restore(map.Lines())==map,$"restore {mode} with left route {left} and clicks {clicks}");
+            }
+            var dir=new RightDpad();
+            dir.Update(center,mode,false,100);
+            dir.Update(new(true,true,530,575),mode,false,111);
+            check(dir.Read(111)==0,$"{mode} ignores a center press and slight drift");
+            dir.Update(new(true,true,959,0,true),mode,false,112);
+            check(dir.Read(112)==0,$"{mode} needs real coordinates, never a click alone");
+            foreach (byte id in new byte[]{0x42,0x45,0x47})
+            foreach (var (x,y,expected) in new[]{(0,30000,1),(0,-30000,2),(-30000,0,4),(30000,0,8)})
+            {
+                byte[] raw=new byte[64],frame=new byte[33];
+                raw[0]=id;
+                BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(2),0x00600001); // right touch, click and A
+                int offset=id==0x47?26:24;
+                BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset),(short)x);
+                BinaryPrimitives.WriteInt16LittleEndian(raw.AsSpan(offset+2),(short)y);
+                var map=new PadMapping(PadRoute.Split,PadRoute.Split,mode);
+                if (!PadPair.TryRead(raw,out var pads) || !DualSenseBridge.Encode(raw,frame)) throw new Exception("direction packet");
+                var touch=new TouchMapper();
+                touch.Apply(pads.Routed(map),frame);
+                dir=default;
+                dir.Update(center,mode,false,200);
+                dir.Update(pads.Right,mode,false,210);
+                check(dir.Read(210)==expected && frame[4]==32 && frame[5]==0 && frame[6]==0 &&
+                    frame[11..21].All(v=>v==0),$"{id:X2} {mode} direction {expected} preserves A without View, touch or click");
+                dir.Update(default,mode,false,211);
+                check(dir.Read(212)==(mode==RightMode.Swipe ? expected : 0) && dir.Read(275)==0,
+                    $"{id:X2} {mode} release {expected} has bounded duration");
+            }
+        }
+        var d=new RightDpad();
+        d.Update(new(true,false,710,540),RightMode.Hold,false,50);
+        d.Update(new(true,false,625,540),RightMode.Hold,false,60);
+        check(d.Read(60)==8,"hold resists edge jitter");
+        d.Update(new(true,false,700,822),RightMode.Hold,false,70);
+        check(d.Read(70)==8,"near-diagonal movement keeps the existing direction");
+        d.Update(new(true,false,680,980),RightMode.Hold,false,80);
+        check(d.Read(80)==2,"hold switches axes without diagonal output");
+        d.Update(center,RightMode.Hold,false,90);
+        check(d.Read(90)==0,"moving to center releases hold");
+        d=default;
+        var right=new PadPoint(true,true,890,550);
+        d.Update(center,RightMode.Swipe,false,200);
+        d.Update(right,RightMode.Swipe,false,215);
+        d.Update(center,RightMode.Swipe,false,330);
+        d.Update(right,RightMode.Swipe,false,370);
+        check(d.Read(370)==0,"one swipe cannot repeat until lift");
+        d.Update(default,RightMode.Swipe,false,380);
+        d.Update(right,RightMode.Swipe,false,400);
+        d.Update(center,RightMode.Swipe,false,410);
+        check(d.Read(410)==4,"swipe follows relative motion even away from center");
+        d.Update(center,RightMode.Swipe,true,420);
+        d.Update(right,RightMode.Swipe,false,430);
+        check(d.Read(430)==0,"physical D-pad cancels a swipe without replaying it");
+    }
+
     static void Trackpads(Action<bool,string> check)
     {
+        Directions(check);
         check(PadPair.Preference([])==PadRoute.Steam &&
             PadPair.Preference(["trackpads=invalid"])==PadRoute.Steam,
             "missing and invalid pad preferences default to Steam Input");
@@ -422,11 +492,56 @@ static class BridgeChecks
         do { await control.ReadExactlyAsync(frame,token); } while (frame[6]!=0 || frame[15]==0);
         check(frame[20]==0 && BinaryPrimitives.ReadUInt16LittleEndian(frame.AsSpan(11))==1440,
             "changing to hybrid clears the left click and sends only the right pad");
+        var edge=new byte[64];
+        edge[0]=0x47;
+        edge[4]=0x60;
+        BinaryPrimitives.WriteInt16LittleEndian(edge.AsSpan(26),30000);
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split,RightMode.Hold);
+        async Task DirectionFrame(int expected)
+        {
+            do { await control.ReadExactlyAsync(frame,token); } while (frame[8]!=expected);
+        }
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(8);
+        check(frame[4..8].All(b=>b==0) && frame[11..21].All(b=>b==0),
+            "real bridge sends only Right for a right edge press with no Select or click");
+        edge[3]=0x20;
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(1);
+        check(frame[6]==0,"physical Up overrides virtual Right");
+        edge[3]=0;
+        engine.Mapping=new(PadRoute.Left,PadRoute.Left,RightMode.Hold);
+        edge[5]=6;
+        edge[2]=0x40;
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(8);
+        check(frame[15]==1 && frame[20]==0 && frame[6]==2 && frame[5]==0x10,
+            "independent left click and actual View survive right direction");
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split,RightMode.Swipe);
+        await DirectionFrame(0);
+        edge[5]=edge[2]=0;
+        var start=(byte[])edge.Clone();
+        start[26]=start[27]=0;
+        bridge.Submit(start,Environment.TickCount64);
+        bridge.Submit(edge,Environment.TickCount64);
+        start[4]=0;
+        bridge.Submit(start,Environment.TickCount64);
+        await DirectionFrame(8);
+        check(frame[5]==0 && frame[6]==0 && frame[15]==0,"fast swipe and lift in one batch still deliver a D-pad tap");
+        await DirectionFrame(0);
+        check(frame[8]==0,"timed swipe releases without further reports");
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split,RightMode.Hold);
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(8);
+        await DirectionFrame(0);
+        check(frame.Take(31).All(b=>b==0),"stalled right-pad hold returns to neutral");
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(8);
         focus(false);
-        await Until(true);
-        check(frame[11..21].All(x=>x==0) && frame[6]==0,"focus loss releases all trackpad contacts");
+        await DirectionFrame(0);
+        check(frame[11..21].All(x=>x==0) && frame[6]==0,"focus loss releases all trackpad contacts and directions");
         focus(true);
-        engine.Trackpads=PadRoute.Steam;
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split);
         byte[] rumble=new byte[37];
         rumble[0]=1;
         rumble[4]=255;

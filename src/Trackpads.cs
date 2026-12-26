@@ -5,9 +5,10 @@ namespace HapticForSteamController;
 // The flags describe what Haptic adds. Steam still owns the physical layout.
 [Flags]
 enum PadRoute { Steam=0, Left=1, Right=2, Split=Left|Right }
+enum RightMode { Off, Hold, Swipe }
 
 // Clicks are a permission mask. A pad must also be routed to send a click.
-readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks)
+readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks,RightMode Direction=RightMode.Off)
 {
     public static PadMapping Restore(IEnumerable<string> lines)
     {
@@ -16,10 +17,65 @@ readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks)
             "padClicks=Left"=>PadRoute.Left, "padClicks=Right"=>PadRoute.Right,
             _=>PadRoute.Steam
         };
-        return new(PadPair.Preference(lines),clicks);
+        var direction=lines.FirstOrDefault(x=>x.StartsWith("rightDpad=",StringComparison.Ordinal)) switch {
+            "rightDpad=Hold"=>RightMode.Hold, "rightDpad=Swipe"=>RightMode.Swipe, _=>RightMode.Off };
+        var route=PadPair.Preference(lines);
+        return new(direction==RightMode.Off ? route : route&PadRoute.Left,clicks,direction);
     }
     public string[] Lines()=>["trackpads="+Touches,"padClicks="+(Clicks switch {
-        PadRoute.Split=>"Both",PadRoute.Left=>"Left",PadRoute.Right=>"Right",_=>"None"})];
+        PadRoute.Split=>"Both",PadRoute.Left=>"Left",PadRoute.Right=>"Right",_=>"None"}),"rightDpad="+Direction];
+}
+
+// VIIPER byte 8 is the D-pad bitmask. This mapper never writes button or touch bits.
+struct RightDpad
+{
+    int startX,startY;
+    bool tracking,fired;
+    byte direction;
+    long until;
+    public readonly byte Read(long now)=>now<until ? direction : (byte)0;
+    public static string Name(byte d)=>d switch {1=>"Up",2=>"Down",4=>"Left",8=>"Right",_=>"Neutral"};
+
+    public void Update(PadPoint p,RightMode mode,bool physical,long now)
+    {
+        if (mode==RightMode.Off) { this=default; return; }
+        if (physical)
+        {
+            this=default;
+            tracking=fired=p.Down; // no delayed swipe after using the real D-pad
+            return;
+        }
+        if (!p.Down || p.ClickOnly)
+        {
+            if (mode==RightMode.Hold) this=default;
+            else if (!p.Down) tracking=false; // finish a short swipe even after lift
+            return;
+        }
+        if (mode==RightMode.Swipe)
+        {
+            if (!tracking)
+            {
+                tracking=true;
+                fired=false;
+                startX=p.X;
+                startY=p.Y;
+            }
+            if (fired || (until!=0 && now<until+30)) return;
+        }
+        // Normalize the two axes to the same half-width (480 units).
+        int x=p.X-(mode==RightMode.Swipe?startX:480);
+        int y=(p.Y-(mode==RightMode.Swipe?startY:540))*8/9;
+        int ax=Math.Abs(x),ay=Math.Abs(y);
+        int threshold=mode==RightMode.Swipe ? 170 : direction==0 ? 175 : 120;
+        if (Math.Max(ax,ay)<threshold) { direction=0; return; }
+        // Resist jitter along a diagonal and never send two directions at once.
+        bool horizontal=ax>ay;
+        if (mode==RightMode.Hold && direction!=0 && Math.Abs(ax-ay)<55)
+            horizontal=direction is 4 or 8;
+        direction=(byte)(horizontal ? (x<0 ? 4 : 8) : (y<0 ? 1 : 2));
+        fired=true;
+        until=mode==RightMode.Swipe ? now+65 : long.MaxValue;
+    }
 }
 
 readonly record struct PadPoint(bool Down,bool Click,int X,int Y,bool ClickOnly=false)
@@ -34,6 +90,7 @@ readonly record struct PadPoint(bool Down,bool Click,int X,int Y,bool ClickOnly=
 
     public PadPoint Filter(PadMapping map,PadRoute side)
     {
+        if (side==PadRoute.Right && map.Direction!=RightMode.Off) return default;
         if ((map.Touches&side)==0) return default;
         if ((map.Clicks&side)!=0) return this;
         return ClickOnly ? default : this with {Click=false};

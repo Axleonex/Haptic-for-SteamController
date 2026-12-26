@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.11.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.12.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.11.0/Haptic-for-SteamController-1.11.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.11.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.12.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -147,8 +147,24 @@ Open **Trackpads** from the main window or Guided setup. You can test your contr
 | **Split DualSense Touchpad** | Left half of virtual touchpad | Right half of virtual touchpad |
 | **Hybrid** with left selected | Left half of virtual touchpad | Steam layout |
 | **Hybrid** with right selected | Steam layout | Right half of virtual touchpad |
+| **Right pad as D-pad** | Steam layout or optional left virtual touch | Four directions, no virtual right touch or click |
 
-**If the right pad acts like Select**, start with **Use Steam Input → Save**. Keep Steam Input on for the Valve controller. Check the layout on the Steam Library entry you launch, including a separate XIVLauncher entry. Haptic cannot transfer Steam remaps to the virtual pad or force FFXIV to accept a second gamepad.
+#### If right swipes act like Select
+
+**For mouse control or your existing Steam gestures**, choose **Use Steam Input → Save**. Keep Steam Input enabled for the Valve controller. On the Library entry you launch, including a separate XIVLauncher shortcut, check both the swipe and the pad click for a View, Select or Tab binding. Haptic cannot read or import Steam's custom actions.
+
+**For four directions in the FFXIV DualSense beta**, try this instead.
+
+1. Save a copy of your Steam layout. Clear conflicting right pad actions, including the click, in the copy. Keep the rest of your layout.
+2. Open **Trackpads → Right pad as D-pad**. Choose **Touch and hold** for a traditional D-pad. Touch an edge for Up, Down, Left or Right. Lift your finger or return to the center to release. Choose **Swipe once** for one directional tap per swipe, lifting between swipes.
+3. Watch **D-pad** and **Last** in the tester. A ring means a physical press. Haptic sends no right touchpad click in either directional mode. Leave **Left to DualSense** unchecked if Steam already handles the left pad. Click **Save**.
+4. Choose **Wireless Controller** in FFXIV. Try moving one row in a menu, then test the physical D-pad and left pad. Physical D-pad input takes priority. The action follows FFXIV's D-pad bindings. These gestures do not send keyboard Tab or recreate Steam action layers.
+
+![Trackpad tester showing a right edge press mapped to D-pad Right](docs/dpad.png)
+
+If Select still fires, check **Physical buttons** for **View / Select** and test with the left pad untouched. Haptic preserves a real View press, and a forwarded left click can still press the shared touchpad button. Steam or another remapper can also send its own actions. To undo, choose **Use Steam Input → Save** and restore your original Steam layout.
+
+#### Using the virtual touchpad
 
 1. Keep the tester in focus. A dot follows a touch. A ring indicates a physical press. **Physical buttons** shows separate buttons such as **View / Select**. **Last** keeps a brief press visible after release. If no dots appear, check your controller or Puck slot and try USB.
 2. To keep virtual touches, choose **Split DualSense Touchpad**. Clear **Send right click** to keep left clicks and right swipes. **Touch Only** clears both click boxes. In **Hybrid**, only the selected pad can send a click. Press the right pad with its click off. Expect **Pressed** with **Virtual click preview · None**. Click **Save** to apply. Older profiles keep their previous click behavior.
@@ -201,7 +217,7 @@ Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in c
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.11.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.12.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 

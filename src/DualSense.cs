@@ -105,6 +105,7 @@ sealed class DualSenseBridge : IDisposable
     readonly Task session;
     readonly byte[] latest=new byte[InputSize];
     TouchMapper mapper;
+    RightDpad rightDpad;
     PadMapping mapping=new(PadRoute.Steam,PadRoute.Split);
     public PadMapping Mapping
     {
@@ -114,6 +115,7 @@ sealed class DualSenseBridge : IDisposable
             {
                 mapping=value;
                 mapper=default;
+                rightDpad=default;
                 mapper.Apply(default,latest);
             }
         }
@@ -195,12 +197,18 @@ sealed class DualSenseBridge : IDisposable
         if (!Encode(raw,state)) return;
         lock (latest)
         {
-            if (mapping.Touches!=PadRoute.Steam)
+            bool directionChanged=false;
+            if (mapping.Touches!=PadRoute.Steam || mapping.Direction!=RightMode.Off)
             {
-                PadPair.TryRead(raw,out var pads);
+                if (now-lastInput>=120) { rightDpad=default; mapper=default; }
+                bool valid=PadPair.TryRead(raw,out var pads);
                 mapper.Apply(pads.Routed(mapping),state);
+                byte prior=rightDpad.Read(now);
+                if (valid) rightDpad.Update(pads.Right,mapping.Direction,state[8]!=0,now);
+                else rightDpad=default;
+                directionChanged=rightDpad.Read(now)!=prior;
             }
-            bool update=now-lastInput>=120 || !state.SequenceEqual(latest);
+            bool update=directionChanged || now-lastInput>=120 || !state.SequenceEqual(latest);
             state.CopyTo(latest);
             if (TriggerTaps) cues.Pull(state[9],state[10],now);
             lastInput=now;
@@ -219,13 +227,18 @@ sealed class DualSenseBridge : IDisposable
                 bool active=focused();
                 lock (latest)
                 {
-                    if (!active || Environment.TickCount64-lastInput>=120)
+                    long now=Environment.TickCount64;
+                    if (!active || now-lastInput>=120)
                     {
                         Neutral(latest);
                         mapper=default;
+                        rightDpad=default;
                         lastInput=0;
                     }
                     latest.CopyTo(frame,0);
+                    // Keep the physical D-pad in latest. Timed swipes release even if
+                    // no more reports arrive. A physical direction always wins.
+                    if (frame[8]==0) frame[8]=rightDpad.Read(now);
                 }
                 await stream.WriteAsync(frame,token);
                 await changed.WaitAsync(25,token);
