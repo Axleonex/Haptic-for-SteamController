@@ -6,9 +6,12 @@ namespace HapticForSteamController;
 [Flags]
 enum PadRoute { Steam=0, Left=1, Right=2, Split=Left|Right }
 enum RightMode { Off, Hold, Swipe }
+enum PadSwitch { Always, HoldDpad, Toggle, HoldSteam }
+enum Grip : uint { R4=0x80, R5=0x100, L4=0x20000, L5=0x40000 }
 
 // Clicks are a permission mask. A pad must also be routed to send a click.
-readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks,RightMode Direction=RightMode.Off)
+readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks,RightMode Direction=RightMode.Off,
+    PadSwitch Switch=PadSwitch.Always,Grip Button=Grip.R4)
 {
     public static PadMapping Restore(IEnumerable<string> lines)
     {
@@ -20,10 +23,63 @@ readonly record struct PadMapping(PadRoute Touches,PadRoute Clicks,RightMode Dir
         var direction=lines.FirstOrDefault(x=>x.StartsWith("rightDpad=",StringComparison.Ordinal)) switch {
             "rightDpad=Hold"=>RightMode.Hold, "rightDpad=Swipe"=>RightMode.Swipe, _=>RightMode.Off };
         var route=PadPair.Preference(lines);
-        return new(direction==RightMode.Off ? route : route&PadRoute.Left,clicks,direction);
+        if (direction==RightMode.Off) return new(route,clicks);
+        route &= PadRoute.Left;
+        // Profiles saved before switching was introduced use the full-time D-pad.
+        string? when=lines.FirstOrDefault(x=>x.StartsWith("padSwitch=",StringComparison.Ordinal));
+        if (when is null or "padSwitch=Always") return new(route,clicks,direction);
+        var button=lines.FirstOrDefault(x=>x.StartsWith("padGrip=",StringComparison.Ordinal));
+        if (!Enum.TryParse<PadSwitch>(when[10..],out var gate) || "padSwitch="+gate!=when ||
+            !Enum.IsDefined(gate) || button==null || !Enum.TryParse<Grip>(button[8..],out var grip) ||
+            "padGrip="+grip!=button || !Enum.IsDefined(grip)) return new(route,clicks);
+        return new(route,clicks,direction,gate,grip);
     }
     public string[] Lines()=>["trackpads="+Touches,"padClicks="+(Clicks switch {
-        PadRoute.Split=>"Both",PadRoute.Left=>"Left",PadRoute.Right=>"Right",_=>"None"}),"rightDpad="+Direction];
+        PadRoute.Split=>"Both",PadRoute.Left=>"Left",PadRoute.Right=>"Right",_=>"None"}),"rightDpad="+Direction,
+        "padSwitch="+Switch,"padGrip="+Button];
+}
+
+// Steam layers aren't visible in the raw reports. Match their physical modifier
+// without synthesizing mouse input or forwarding a virtual touchpad click.
+struct RightPadRouter
+{
+    RightDpad dpad;
+    bool held,toggled,contact,ignoreHeld;
+    public bool WaitForLift { get; private set; }
+    public readonly bool Active(PadMapping map)=>map.Direction!=RightMode.Off && (map.Switch switch {
+        PadSwitch.Always=>true, PadSwitch.HoldDpad=>held, PadSwitch.HoldSteam=>!held,
+        PadSwitch.Toggle=>toggled, _=>false });
+    public readonly byte Read(long now)=>dpad.Read(now);
+
+    public void Suspend()
+    {
+        // Keep the selected toggle across Alt+Tab. A button already down when
+        // reports resume must not be interpreted as a second press.
+        dpad=default;
+        ignoreHeld|=held;
+        held=false;
+        WaitForLift=contact;
+    }
+
+    public void Update(PadPair pads,PadMapping map,long now)
+    {
+        if (map.Direction==RightMode.Off) { this=default; return; }
+        bool prior=Active(map);
+        bool pressed=(pads.Buttons&(uint)map.Button)!=0;
+        if (map.Switch==PadSwitch.Toggle && pressed && !held && !ignoreHeld) toggled=!toggled;
+        ignoreHeld=false;
+        held=pressed;
+        bool active=Active(map);
+        if (!pads.Right.Down) WaitForLift=false;
+        else if (active!=prior && contact) WaitForLift=true;
+        contact=pads.Right.Down;
+        if (!active || (map.Switch!=PadSwitch.Always && WaitForLift))
+        {
+            dpad=default; // also cancel a swipe pulse when switching to the mouse
+            return;
+        }
+        dpad.Update(pads.Right,map.Direction,(pads.Buttons&0x3c00)!=0,now);
+    }
 }
 
 // VIIPER byte 8 is the D-pad bitmask. This mapper never writes button or touch bits.

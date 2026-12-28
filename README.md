@@ -2,13 +2,13 @@
 
 Turn PC game audio into PlayStation-style grip feedback on the two-stick Valve Steam Controller. Steam Input still handles your controls. This unofficial Windows companion was formerly called **RiftPulse**.
 
-[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-Setup-x64.exe)
+[![Download for Windows x64](docs/download-windows.svg)](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.13.0/Haptic-for-SteamController-1.13.0-Setup-x64.exe)
 
-**Windows 10 (22H2) and Windows 11 · x64 · v1.12.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
+**Windows 10 (22H2) and Windows 11 · x64 · v1.13.0 prerelease** · [Portable ZIP](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.13.0/Haptic-for-SteamController-1.13.0-win-x64.zip) · [All releases](https://github.com/Axleonex/Haptic-for-SteamController/releases) · [Report a problem](https://github.com/Axleonex/Haptic-for-SteamController/issues)
 
 ## Install and play
 
-1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.12.0/Haptic-for-SteamController-1.12.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.12.0-Setup-x64.exe** from Downloads.
+1. [Download the Windows installer](https://github.com/Axleonex/Haptic-for-SteamController/releases/download/v1.13.0/Haptic-for-SteamController-1.13.0-Setup-x64.exe). Close any running copy of Haptic or RiftPulse, then open **Haptic-for-SteamController-1.13.0-Setup-x64.exe** from Downloads.
 2. Choose whether to create a desktop shortcut. Click **Install**, then **Finish** to open Haptic. Setup adds a Start menu shortcut for your Windows account.
 3. Open Steam, connect the controller and select **Guided setup → Game audio**. Test both grips before starting your game.
 
@@ -149,11 +149,32 @@ Open **Trackpads** from the main window or Guided setup. You can test your contr
 | **Hybrid** with right selected | Steam layout | Right half of virtual touchpad |
 | **Right pad as D-pad** | Steam layout or optional left virtual touch | Four directions, no virtual right touch or click |
 
+#### Switch between a mouse and D-pad in FFXIV
+
+If moving the mouse also moves a game menu, Haptic may be reading the same gesture as a direction. Use **Hold for D-pad** to keep your Steam mouse available between swipes. This requires the FFXIV DualSense beta.
+
+1. In Steam, save a copy of the layout for the entry you launch, including XIVLauncher if applicable. Keep the right pad as a mouse in your normal layout. Leave Steam Input enabled for the Valve controller.
+2. Pick a spare rear button, for example **R4**. In Steam, have it apply an [action layer](https://partner.steamgames.com/doc/features/steam_controller/action_set_layers) while held and remove that layer on release. In that layer only, disable the right pad's mouse, swipe and click actions. Check for inherited bindings. Haptic will send the directions.
+3. In Haptic choose **Trackpads → Right pad as D-pad → Swipe once → Hold for D-pad → R4**. If you prefer a traditional D-pad, choose **Touch and hold** instead of **Swipe once**. Leave **Left to DualSense** off if Steam handles the left pad.
+4. Test in the preview. Without R4, the right pad should show **Steam**. Lift your finger, hold R4 and swipe. **Last** should show one direction. Release R4 to return to Steam. Click **Save**.
+5. In FFXIV select **Wireless Controller**. Check that a mouse drag moves only the cursor, a held R4 plus a swipe moves one menu row and releasing R4 restores the mouse. Switch while dragging to check that Haptic waits for a lift before starting a direction.
+
+![Swiping right while holding R4 in the Trackpads preview](docs/mixed.png)
+
+| Switch | How to use it |
+| --- | --- |
+| **Always D-pad** | Previous behavior. Every right gesture is available for directions. |
+| **Hold for D-pad** | Steam handles your mouse or selection wheel until you hold the chosen button. |
+| **Tap to toggle** | Start with Steam, then tap once per change. Use a matching Steam toggle. The tester runs separately. Saving the mapping or reconnecting starts on Steam again. |
+| **Hold for Steam** | Use directions normally. Hold the button for a mouse or radial menu configured in Steam. |
+
+Haptic reads **L4, L5, R4 or R5** from the controller. It cannot detect automatic Steam layer changes, edit your layout, stop Steam from sending its own commands or create a selection wheel. For a Steam wheel, keep the wheel binding on the Steam side. If both actions fire, check the right pad and rear button bindings in each layer. If toggles get out of sync, return Steam to its mouse layout and save the Haptic mapping again, or use a hold switch.
+
 #### If right swipes act like Select
 
 **For mouse control or your existing Steam gestures**, choose **Use Steam Input → Save**. Keep Steam Input enabled for the Valve controller. On the Library entry you launch, including a separate XIVLauncher shortcut, check both the swipe and the pad click for a View, Select or Tab binding. Haptic cannot read or import Steam's custom actions.
 
-**For four directions in the FFXIV DualSense beta**, try this instead.
+**For a full-time D-pad in the FFXIV DualSense beta**, use **Always D-pad**. For mixed mouse use, follow the instructions above.
 
 1. Save a copy of your Steam layout. Clear conflicting right pad actions, including the click, in the copy. Keep the rest of your layout.
 2. Open **Trackpads → Right pad as D-pad**. Choose **Touch and hold** for a traditional D-pad. Touch an edge for Up, Down, Left or Right. Lift your finger or return to the center to release. Choose **Swipe once** for one directional tap per swipe, lifting between swipes.
@@ -217,7 +238,7 @@ Haptic analyzes full audio in 10 ms windows or reads the game's peak levels in c
 
 ## Rebuild and check
 
-To rebuild the installer, save the original v1.12.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
+To rebuild the installer, save the original v1.13.0 portable ZIP in `releases` without renaming it. Install [Inno Setup](https://jrsoftware.org/isdl.php) (tested with 6.7.3). The build verifies the ZIP checksum before packaging.
 
 [PowerShell] From the repository root, run `.\installer\Build-Installer.ps1`. To test installation, repair, shortcuts and removal on a clean Windows account, run `.\installer\Test-Installer.ps1 -TestRoot "$env:TEMP\HapticInstallTest"` with a new folder name.
 

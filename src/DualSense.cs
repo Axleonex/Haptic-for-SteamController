@@ -105,7 +105,8 @@ sealed class DualSenseBridge : IDisposable
     readonly Task session;
     readonly byte[] latest=new byte[InputSize];
     TouchMapper mapper;
-    RightDpad rightDpad;
+    RightPadRouter rightPad;
+    public bool RightPadActive { get { lock (latest) return rightPad.Active(mapping); } }
     PadMapping mapping=new(PadRoute.Steam,PadRoute.Split);
     public PadMapping Mapping
     {
@@ -115,7 +116,7 @@ sealed class DualSenseBridge : IDisposable
             {
                 mapping=value;
                 mapper=default;
-                rightDpad=default;
+                rightPad=default;
                 mapper.Apply(default,latest);
             }
         }
@@ -138,7 +139,11 @@ sealed class DualSenseBridge : IDisposable
         lock (indicators) { history=default; Interlocked.Exchange(ref seen,0); }
     }
     public volatile bool DeviceConfirmed;
-    public void ResetGame() { DeviceConfirmed=false; ResetIndicators(); SawInput=false; pcm=rumble=new(); }
+    public void ResetGame()
+    {
+        DeviceConfirmed=false; ResetIndicators(); SawInput=false; pcm=rumble=new();
+        lock (latest) rightPad=default;
+    }
     public void ConfirmDevice()
     {
         // Require fresh input and audio after the player applies the in-game selection.
@@ -200,13 +205,13 @@ sealed class DualSenseBridge : IDisposable
             bool directionChanged=false;
             if (mapping.Touches!=PadRoute.Steam || mapping.Direction!=RightMode.Off)
             {
-                if (now-lastInput>=120) { rightDpad=default; mapper=default; }
+                if (lastInput!=0 && now-lastInput>=120) { rightPad.Suspend(); mapper=default; }
                 bool valid=PadPair.TryRead(raw,out var pads);
                 mapper.Apply(pads.Routed(mapping),state);
-                byte prior=rightDpad.Read(now);
-                if (valid) rightDpad.Update(pads.Right,mapping.Direction,state[8]!=0,now);
-                else rightDpad=default;
-                directionChanged=rightDpad.Read(now)!=prior;
+                byte prior=rightPad.Read(now);
+                if (valid) rightPad.Update(pads,mapping,now);
+                else rightPad.Suspend();
+                directionChanged=rightPad.Read(now)!=prior;
             }
             bool update=directionChanged || now-lastInput>=120 || !state.SequenceEqual(latest);
             state.CopyTo(latest);
@@ -232,13 +237,13 @@ sealed class DualSenseBridge : IDisposable
                     {
                         Neutral(latest);
                         mapper=default;
-                        rightDpad=default;
+                        if (lastInput!=0) rightPad.Suspend();
                         lastInput=0;
                     }
                     latest.CopyTo(frame,0);
                     // Keep the physical D-pad in latest. Timed swipes release even if
                     // no more reports arrive. A physical direction always wins.
-                    if (frame[8]==0) frame[8]=rightDpad.Read(now);
+                    if (frame[8]==0) frame[8]=rightPad.Read(now);
                 }
                 await stream.WriteAsync(frame,token);
                 await changed.WaitAsync(25,token);

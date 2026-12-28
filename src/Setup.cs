@@ -218,6 +218,8 @@ sealed partial class Dashboard
         pads.Preview(Path.Combine(folder,"trackpads.png"));
         using var dpad=new TrackpadWindow(engine,true);
         dpad.Preview(Path.Combine(folder,"dpad.png"),true);
+        using var mixed=new TrackpadWindow(engine,true);
+        mixed.Preview(Path.Combine(folder,"mixed.png"),true,true);
     }
     SetupWindow? wizard;
     void OpenSetup(bool beta)

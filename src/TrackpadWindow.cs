@@ -20,9 +20,9 @@ sealed partial class Dashboard
     {
         static readonly Color Warn=Color.FromArgb(255,212,122);
         readonly Engine engine;
-        readonly ComboBox mode,side,gesture;
+        readonly ComboBox mode,side,gesture,switching,grip;
         readonly CheckBox sendLeft;
-        RightDpad dpad;
+        RightPadRouter dpad;
         bool Directional=>mode.SelectedIndex==3;
         RightMode Direction=>!Directional ? RightMode.Off : gesture.SelectedIndex==1 ? RightMode.Swipe : RightMode.Hold;
         readonly Label description,connection,warning,leftState,rightState;
@@ -32,7 +32,10 @@ sealed partial class Dashboard
         uint lastButtons=uint.MaxValue;
         Endpoint? lastEndpoint;
         readonly Surface pad;
-        public PadMapping Mapping=>new(Route,(leftClick.Checked?PadRoute.Left:0)|(rightClick.Checked?PadRoute.Right:0),Direction);
+        static readonly Grip[] grips=[Grip.R4,Grip.R5,Grip.L4,Grip.L5];
+        PadSwitch Gate=>Directional ? (PadSwitch)switching.SelectedIndex : PadSwitch.Always;
+        public PadMapping Mapping=>new(Route,(leftClick.Checked?PadRoute.Left:0)|(rightClick.Checked?PadRoute.Right:0),
+            Direction,Gate,Gate==PadSwitch.Always ? Grip.R4 : grips[grip.SelectedIndex]);
         readonly System.Windows.Forms.Timer timer=new(){Interval=33};
         readonly bool example;
         readonly bool remapper;
@@ -79,6 +82,14 @@ sealed partial class Dashboard
             mode.SelectedIndex=engine.Mapping.Direction!=RightMode.Off ? 3 :
                 engine.Trackpads switch {PadRoute.Steam=>0,PadRoute.Split=>1,_=>2};
             description=LabelAt(this,"",24,130,544,48,10,Ink);
+            switching=Choices(this,24,139,266);
+            switching.AccessibleName="When to use the right D-pad";
+            switching.Items.AddRange(["Always D-pad","Hold for D-pad","Tap to toggle","Hold for Steam"]);
+            switching.SelectedIndex=(int)engine.Mapping.Switch;
+            grip=Choices(this,302,139,266);
+            grip.AccessibleName="Rear button for switching";
+            grip.Items.AddRange(grips.Select(g=>"Rear button   ·   "+g).ToArray());
+            grip.SelectedIndex=Array.IndexOf(grips,engine.Mapping.Button);
             CheckBox ClickBox(string text,int x,PadRoute bit)
             {
                 var box=new CheckBox {Text=text,Bounds=new(x,182,172,32),ForeColor=Mint,
@@ -119,10 +130,12 @@ sealed partial class Dashboard
             mode.SelectedIndexChanged+=(_,_)=>Configure();
             side.SelectedIndexChanged+=(_,_)=>Configure();
             gesture.SelectedIndexChanged+=(_,_)=>Configure();
+            switching.SelectedIndexChanged+=(_,_)=>Configure();
+            grip.SelectedIndexChanged+=(_,_)=>Configure();
             Configure();
             timer.Tick+=(_,_)=>RefreshPads();
             Shown+=(_,_)=>{ if(!example) timer.Start(); };
-            Deactivate+=(_,_)=>{current=default; dpad=default; received=0; tracking=false; lastPress.Text="";};
+            Deactivate+=(_,_)=>{current=default; dpad.Suspend(); received=0; tracking=false; lastPress.Text="";};
         }
 
         void DisableClicks() => leftClick.Checked=rightClick.Checked=false;
@@ -154,17 +167,16 @@ sealed partial class Dashboard
             side.Visible=mode.SelectedIndex==2;
             if (!Directional) sendLeft.Checked=(Route&PadRoute.Left)!=0;
             sendLeft.Visible=gesture.Visible=Directional;
+            description.Visible=!Directional;
+            switching.Visible=grip.Visible=Directional;
+            grip.Enabled=Gate!=PadSwitch.Always;
             steamTip.Visible=!Directional && Route==PadRoute.Steam;
             leftClick.Visible=(Route&PadRoute.Left)!=0;
             rightClick.Visible=(Route&PadRoute.Right)!=0;
             touchOnly.Visible=!Directional && Route!=PadRoute.Steam;
             touchOnly.BackColor=(Mapping.Clicks&Route)==0?Mint:PanelColor;
             touchOnly.ForeColor=(Mapping.Clicks&Route)==0?Bg:Ink;
-            description.Text=Direction==RightMode.Hold ?
-                "Touch a right pad edge to hold a direction. Move to the center or lift to release. No right touchpad click is sent." :
-                Direction==RightMode.Swipe ?
-                "Swipe on the right pad for one D-pad tap. Lift before the next swipe. A press alone sends no click." :
-                Route switch {
+            description.Text=Route switch {
                 PadRoute.Steam=>"Keep your Steam mouse layout. If swipes act like Select, try Right pad as D-pad in the FFXIV beta.",
                 PadRoute.Split=>"Each pad controls its own half. Choose which presses send the shared click. Touch Only turns both clicks off.",
                 PadRoute.Left=>"The left pad controls the left half of the DualSense. The right pad stays with Steam.",
@@ -174,9 +186,11 @@ sealed partial class Dashboard
 
         void OnReport(PadPair pads,long now)
         {
-            if (now-received>=120) dpad=default;
+            if (received!=0 && now-received>=120) dpad.Suspend();
             byte before=dpad.Read(now);
-            dpad.Update(pads.Right,Direction,(pads.Buttons&0x3c00)!=0,now);
+            var map=Mapping;
+            bool wasActive=dpad.Active(map);
+            dpad.Update(pads,map,now);
             byte after=dpad.Read(now);
             // Catch presses shorter than the preview's 33 ms refresh interval.
             bool left=pads.Left.Click && !current.Left.Click;
@@ -185,6 +199,8 @@ sealed partial class Dashboard
                 lastPress.Text="Last: View / Select";
             else if (after!=0 && before!=after)
                 lastPress.Text="Last: D-pad "+RightDpad.Name(after);
+            else if (wasActive!=dpad.Active(map))
+                lastPress.Text=dpad.Active(map) ? "Last: Switched to D-pad" : "Last: Switched to Steam";
             else if (left || (right && (!Directional || after==0)))
             {
                 var forwarded=pads.Routed(Mapping);
@@ -202,16 +218,19 @@ sealed partial class Dashboard
         void RefreshPads()
         {
             var selected=engine.Selected?.Path;
-            if (path!=selected) lastPress.Text="";
+            if (path!=selected) { lastPress.Text=""; dpad=default; }
             long now=Environment.TickCount64;
             if(!example && (path!=selected || selected==null || now-received>=120))
             {
-                current=default; dpad=default; received=0; tracking=false;
+                if (received!=0) dpad.Suspend();
+                current=default; received=0; tracking=false;
             }
             path=selected;
             var route=Route;
-            var routed=current.Routed(Mapping);
-            var monitored=Directional ? routed with {Right=current.Right} : routed;
+            var map=Mapping;
+            bool active=dpad.Active(map);
+            var routed=current.Routed(map);
+            var monitored=active && !dpad.WaitForLift ? routed with {Right=current.Right} : routed;
             if(!example && ContainsFocus && (monitored.Left.Down || monitored.Right.Down))
             {
                 var point=MousePosition;
@@ -221,10 +240,10 @@ sealed partial class Dashboard
             }
             else tracking=false;
             string State(PadPoint p)=>p.Click?"Pressed":p.Down?"Touching":"Idle";
-            if (pad.Set(current,route,Directional))
+            if (pad.Set(current,route,active))
             {
                 leftState.Text="Left  ·  "+((route&PadRoute.Left)!=0?"DualSense":"Steam")+"  ·  "+State(current.Left);
-                rightState.Text="Right  ·  "+(Directional?"D-pad":(route&PadRoute.Right)!=0?"DualSense":"Steam")+"  ·  "+State(current.Right);
+                rightState.Text="Right  ·  "+(active?"D-pad":(route&PadRoute.Right)!=0?"DualSense":"Steam")+"  ·  "+State(current.Right);
             }
             if (lastButtons!=current.Buttons)
             {
@@ -232,6 +251,8 @@ sealed partial class Dashboard
                 buttons.Text="Physical buttons   ·   "+PadPair.ButtonNames(current.Buttons);
             }
             output.Text=Directional ? ((current.Buttons&0x3c00)!=0 ? "Physical D-pad has priority" :
+                !active ? "Right pad   ·   Steam layout" :
+                Gate!=PadSwitch.Always && dpad.WaitForLift ? "Lift to start a new gesture" :
                 "D-pad   ·   "+RightDpad.Name(dpad.Read(now))+(routed.Left.Click?"   +   Left click":"")) :
                 (routed.Left.Click,routed.Right.Click) switch {
                 (true,true)=>"Virtual click preview   ·   Both pads",
@@ -252,8 +273,16 @@ sealed partial class Dashboard
             connection.Text=example?"Example input  ·  Ring = physical press":selected==null?"Connect your Steam Controller":
                 !ContainsFocus?"Focus this window to test":received==0?"Waiting for pad reports":"Live test  ·  Ring = physical press";
             warning.ForeColor=!Directional && route==PadRoute.Steam ? Muted : Warn;
+            string action=Gate switch {
+                PadSwitch.HoldDpad=>$"Hold {map.Button} for D-pad. Release for your Steam mouse or wheel.",
+                PadSwitch.HoldSteam=>$"Hold {map.Button} for Steam mouse or wheel. Release for D-pad.",
+                PadSwitch.Toggle=>$"Tap {map.Button} to switch. Starts on Steam. Preview is separate.",
+                _=>Direction==RightMode.Hold ? "Touch an edge to hold. Center or lift to release." :
+                    "Swipe for one tap. Lift between swipes." };
             warning.Text=Directional ?
-                (overlap?"Mouse activity detected. ":"")+"FFXIV beta only. Save a copy of your Steam layout and clear competing right pad bindings, including click. Keep Steam Input on. Haptic cannot block Steam actions. Save to apply." :
+                (overlap?"Mouse activity detected. ":"")+action+" "+
+                (Gate==PadSwitch.Always ? "FFXIV beta only. For a mouse too, change Always D-pad. Clear competing right pad bindings in Steam." :
+                "FFXIV beta only. Match this switch in Steam. Disable right pad actions only in the D-pad layer. Lift between modes.") :
                 route==PadRoute.Steam ?
                 "If a press acts like Select, check the Steam layout for the entry you launch. Try Overlay test to compare. Wireless Controller is a virtual device name, even when your physical pad uses USB." :
                 (overlap?"Mouse activity detected. ":remapper?"A remapping app is running. ":"")+
@@ -315,6 +344,25 @@ sealed partial class Dashboard
                 "brief right-pad swipe remains in preview after lift");
             view.Receive(new(default,new(true,true,580,300),0x40),now+4);
             Require(view.lastPress.Text=="Last: View / Select","physical View remains identifiable alongside a right pad press");
+            view.switching.SelectedIndex=(int)PadSwitch.HoldDpad;
+            view.grip.SelectedIndex=2;
+            view.Receive(new(default,new(true,false,230,530)),now+5);
+            view.RefreshPads();
+            Require(view.output.Text.Contains("Steam layout") && view.rightState.Text.Contains("Steam") &&
+                view.Mapping.Button==Grip.L4,"mixed preview starts on Steam with the selected button");
+            view.Receive(new(default,new(true,false,920,530),(uint)Grip.L4),now+6);
+            view.RefreshPads();
+            Require(view.output.Text.StartsWith("Lift"),"switching during a drag prompts for a fresh gesture");
+            view.Receive(new(default,default,(uint)Grip.L4),now+7);
+            view.Receive(new(default,new(true,false,340,530),(uint)Grip.L4),now+8);
+            view.Receive(new(default,new(true,false,870,530),(uint)Grip.L4),now+9);
+            view.RefreshPads();
+            Require(view.lastPress.Text=="Last: D-pad Right" && view.rightState.Text.Contains("D-pad"),
+                "live preview captures a swipe while L4 is held");
+            view.Receive(default,now+10);
+            view.RefreshPads();
+            Require(view.output.Text.Contains("Steam layout") && !view.rightState.Text.Contains("D-pad"),
+                "releasing L4 restores the Steam side in preview");
             view.mode.SelectedIndex=0;
             Require(view.Mapping.Direction==RightMode.Off && view.Mapping.Touches==PadRoute.Steam,
                 "Use Steam Input disables directional output");
@@ -324,12 +372,18 @@ sealed partial class Dashboard
                 && !PossibleOverlap(sample.Routed(PadRoute.Right),true,true),
                 "flag mouse overlap only on the routed side");
         }
-        internal void Preview(string file,bool directional=false)
+        internal void Preview(string file,bool directional=false,bool mixed=false)
         {
             mode.SelectedIndex=directional?3:1;
             leftClick.Checked=true;
             rightClick.Checked=false;
-            Receive(directional ? new(default,new(true,true,695,540)) :
+            if (mixed)
+            {
+                switching.SelectedIndex=(int)PadSwitch.HoldDpad;
+                gesture.SelectedIndex=1;
+                Receive(new(default,new(true,false,480,540),(uint)Grip.R4),Environment.TickCount64);
+            }
+            Receive(directional ? new(default,new(true,true,695,540),mixed?(uint)Grip.R4:0) :
                 new(new(true,false,348,380),new(true,true,574,662)),Environment.TickCount64);
             RefreshPads();
             Show();

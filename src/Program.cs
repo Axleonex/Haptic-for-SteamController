@@ -126,7 +126,7 @@ sealed partial class Dashboard : Form
         this.preview=preview;
         if (preview) engine.Enabled=false;
         SuspendLayout();
-        Text="Haptic for SteamController 1.12";
+        Text="Haptic for SteamController 1.13";
         BackColor=Bg;
         ForeColor=Ink;
         ClientSize=new(544,696);
@@ -573,6 +573,8 @@ sealed partial class Dashboard : Form
                 bridge.SawRumble ? "   •   Rumble seen" : "");
             linked.Text=bridge.SawInput ? "Steam Controller input received" :
                 engine.GamePid==0 ? "Waiting for FFXIV" : !inGame ? "Focus FFXIV for controller input" : "Waiting for controller input";
+            if (bridge.Connected && bridge.SawInput && engine.Mapping.Switch!=PadSwitch.Always)
+                linked.Text=$"Right pad   ·   {(bridge.RightPadActive?"D-pad":"Steam")}   /   {engine.Mapping.Button}";
         }
         else
         {

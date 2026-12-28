@@ -8,8 +8,83 @@ namespace HapticForSteamController;
 
 static class BridgeChecks
 {
+    static void MixedPads(Action<bool,string> check)
+    {
+        var old=PadMapping.Restore(["trackpads=Left","rightDpad=Swipe"]);
+        check(old.Switch==PadSwitch.Always && old.Direction==RightMode.Swipe && old.Touches==PadRoute.Left,
+            "existing profiles still use full-time swipes");
+        foreach (string bad in new[]{"padGrip=0","padGrip=R3","padGrip=128","padGrip=R4,L4",""})
+            check(PadMapping.Restore(["trackpads=Split","rightDpad=Hold","padSwitch=HoldSteam",bad]) is
+                { Direction:RightMode.Off,Touches:PadRoute.Left },"invalid modifier leaves right with Steam: "+bad);
+        check(PadMapping.Restore(["rightDpad=Swipe","padSwitch=2","padGrip=R4"]).Direction==RightMode.Off,
+            "unknown switch preference cannot enable the D-pad");
+        var left=new PadPoint(true,true,200,340);
+        var center=new PadPoint(true,false,480,540);
+        var edge=new PadPoint(true,true,860,540);
+        foreach (Grip button in Enum.GetValues<Grip>())
+        foreach (var mode in new[]{RightMode.Hold,RightMode.Swipe})
+        foreach (var gate in new[]{PadSwitch.HoldDpad,PadSwitch.HoldSteam,PadSwitch.Toggle})
+        {
+            var map=new PadMapping(PadRoute.Left,PadRoute.Split,mode,gate,button);
+            string name=$"{button} {mode} {gate}";
+            check(PadMapping.Restore(map.Lines())==map,"save and restore "+name);
+            bool inverse=gate==PadSwitch.HoldSteam;
+            var router=new RightPadRouter();
+            uint bit=(uint)button,other=button==Grip.L4 ? (uint)Grip.R5 : (uint)Grip.L4;
+            void Feed(PadPoint p,uint flags,long at)=>router.Update(new(left,p,flags),map,at);
+            Feed(default,other,100);
+            check(router.Active(map)==inverse,"unrelated grip ignored "+name);
+            Feed(default,inverse?bit:0,110);
+            Feed(center,inverse?bit:0,120);
+            Feed(edge,inverse?bit:0,130);
+            check(!router.Active(map) && router.Read(130)==0 && new PadPair(left,edge).Routed(map)==new PadPair(left,default),
+                "Steam mouse or wheel motion is silent and left click survives "+name);
+            Feed(edge,inverse?0:bit,140);
+            check(router.Active(map) && router.WaitForLift && router.Read(140)==0,"no mid-drag direction "+name);
+            Feed(default,inverse?0:bit,150);
+            Feed(center,inverse?0:bit,160);
+            Feed(edge,inverse?0:bit,170);
+            check(router.Active(map) && router.Read(170)==8,"fresh gesture works "+name);
+            if (gate==PadSwitch.Toggle)
+            {
+                Feed(edge,0,175);
+                check(router.Read(175)==8,"toggle follows the press edge only "+name);
+            }
+            Feed(edge,gate==PadSwitch.HoldDpad ? 0 : bit,180);
+            check(!router.Active(map) && router.Read(180)==0,"return to Steam immediately cancels pulses and holds "+name);
+        }
+        var toggle=new PadMapping(PadRoute.Steam,PadRoute.Split,RightMode.Hold,PadSwitch.Toggle,Grip.R4);
+        var state=new RightPadRouter();
+        var pressed=new PadPair(default,edge,0x80);
+        state.Update(pressed,toggle,100);
+        state.Suspend();
+        state.Update(pressed,toggle,300);
+        check(state.Active(toggle) && state.Read(300)==0 && state.WaitForLift,
+            "interruption cancels direction and held button cannot toggle twice");
+        state.Update(default,toggle,310);
+        state.Update(new(default,edge),toggle,320);
+        check(state.Read(320)==8,"toggle survives a focus gap and accepts a fresh touch");
+        state.Update(pressed,toggle,330);
+        check(!state.Active(toggle) && state.Read(330)==0,"tap returns to mouse after a gap");
+        foreach (byte id in new byte[]{0x42,0x45,0x47})
+        foreach (var (button,flag) in new[]{(Grip.L4,0x20000u),(Grip.L5,0x40000u),(Grip.R4,0x80u),(Grip.R5,0x100u)})
+        {
+            byte[] packet=new byte[64],frame=new byte[33];
+            packet[0]=id;
+            BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(2),flag|0x00600000);
+            BinaryPrimitives.WriteInt16LittleEndian(packet.AsSpan(id==0x47?26:24),30000);
+            var map=toggle with {Button=button,Switch=PadSwitch.HoldDpad};
+            if (!PadPair.TryRead(packet,out var pads) || !DualSenseBridge.Encode(packet,frame)) throw new Exception("grip packet");
+            state=default;
+            state.Update(pads,map,100);
+            check(state.Read(100)==8 && pads.Routed(map)==default && frame[4..9].All(x=>x==0),
+                $"grip {button} on {id:X2} selects only right direction without View or touch");
+        }
+    }
+
     static void Directions(Action<bool,string> check)
     {
+        MixedPads(check);
         check(PadMapping.Restore(["trackpads=Right","rightDpad=Unknown"]).Direction==RightMode.Off &&
             PadMapping.Restore(["trackpads=Split","rightDpad=Hold"]).Touches==PadRoute.Left,
             "unrecognized directional settings stay off and a right pad cannot route both ways");
@@ -535,6 +610,25 @@ static class BridgeChecks
         await DirectionFrame(8);
         await DirectionFrame(0);
         check(frame.Take(31).All(b=>b==0),"stalled right-pad hold returns to neutral");
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split,RightMode.Hold,PadSwitch.HoldDpad,Grip.R4);
+        edge[2]=1;
+        bridge.Submit(edge,Environment.TickCount64);
+        await Until(false);
+        check(!bridge.RightPadActive && frame[8]==0 && frame[5]==0 && frame[6]==0 && frame[15]==0,
+            "bridge leaves mouse drag alone without grip");
+        edge[4]=0;
+        edge[2]=0x80;
+        bridge.Submit(edge,Environment.TickCount64);
+        edge[4]=0x60;
+        bridge.Submit(edge,Environment.TickCount64);
+        await DirectionFrame(8);
+        check(bridge.RightPadActive && frame[4..8].All(b=>b==0),"holding R4 sends only the mapped direction");
+        edge[2]=1;
+        bridge.Submit(edge,Environment.TickCount64);
+        await Until(false);
+        check(!bridge.RightPadActive && frame[8]==0 && frame[4]==32,"grip release cancels direction and preserves A");
+        edge[2]=0;
+        engine.Mapping=new(PadRoute.Steam,PadRoute.Split,RightMode.Hold);
         bridge.Submit(edge,Environment.TickCount64);
         await DirectionFrame(8);
         focus(false);
